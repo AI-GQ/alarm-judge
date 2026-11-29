@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}任务 #{{ task.id }} - Alarm Judge{% endblock %}
+{% block content %}
+  <div class="page-title">任务 #{{ task.id }} 详情</div>
+
+  <div class="card">
+    <div style="display:flex; gap:32px; flex-wrap:wrap; align-items:center;">
+      <div><span class="muted">状态：</span><span class="badge status-{{ task.status }}">{{ task.status }}</span></div>
+      <div><span class="muted">文件数：</span><strong>{{ task.file_count }}</strong></div>
+      <div><span class="muted">告警数：</span><strong>{{ alarm_count }}</strong></div>
+      <div><span class="muted">归并比：</span><strong>{{ aggregation_ratio }}%</strong><span class="muted">（{{ group_count }}/{{ alarm_count }}）</span></div>
+      <div><span class="muted">导入时间：</span>{{ task.created_at }}</div>
+    </div>
+    <div class="muted" style="margin-top:10px;">
+      文件：
+      {% for f in task.filenames_list %}<code style="background:#f1f5f9; padding:2px 6px; border-radius:4px; margin-right:6px;">{{ f }}</code>{% endfor %}
+    </div>
+    {% if task.errors_list %}
+    <div style="margin-top:12px; background:#fef2f2; color:#b91c1c; padding:12px 14px; border-radius:8px; font-size:13px;">
+      导入错误：
+      <ul style="margin:6px 0 0 18px;">
+        {% for e in task.errors_list %}<li>{{ e }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="muted" style="margin-bottom:14px; font-size:13px;">告警降噪漏斗</div>
+    <div style="display:flex; align-items:center;">
+      <div style="flex:3; background:#2563eb; color:#fff; text-align:center; padding:22px 16px; clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%);">
+        <div style="font-size:13px; opacity:.85;">原始告警</div>
+        <div style="font-size:26px; font-weight:700; margin-top:4px;">{{ alarm_count }}</div>
+      </div>
+      <div style="flex:1; text-align:center; padding:0 4px;">
+        <div style="font-size:11px; color:#64748b; line-height:1.5;">聚合降噪<br>相似告警归并</div>
+        <div style="color:#94a3b8; font-size:14px;">▶</div>
+      </div>
+      <div style="flex:2.2; background:#3b82f6; color:#fff; text-align:center; padding:22px 16px; clip-path: polygon(6% 0, 100% 0, 84% 100%, 0 100%);">
+        <div style="font-size:13px; opacity:.85;">研判归并告警</div>
+        <div style="font-size:26px; font-weight:700; margin-top:4px;">{{ group_count }}</div>
+      </div>
+      <div style="flex:1.4; text-align:center; padding:0 4px;">
+        <div style="font-size:11px; color:#64748b; line-height:1.5;">有效事件筛选<br>剔除无效 / 有效但失败</div>
+        <div style="color:#94a3b8; font-size:14px;">▶</div>
+      </div>
+      <div style="flex:1.6; background:#60a5fa; color:#fff; text-align:center; padding:22px 16px; clip-path: polygon(8% 0, 100% 0, 80% 100%, 0 100%);">
+        <div style="font-size:13px; opacity:.85;">有效事件</div>
+        <div style="font-size:26px; font-weight:700; margin-top:4px;">{{ valid_event_count }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:10px; margin-bottom:16px;">
+    <button type="button" id="tabBtnAlarms" onclick="switchTab('tab-alarms', this)" class="tab-btn active">告警列表</button>
+    <button type="button" id="tabBtnGroups" onclick="switchTab('tab-groups', this)" class="tab-btn">归并告警</button>
+    <button type="button" id="tabBtnEvents" onclick="switchTab('tab-events', this)" class="tab-btn">事件</button>
+  </div>
+
+  <div id="tab-alarms" class="card">
+    <h2>告警列表</h2>
+    {% include "_alarm_table.html" %}
+  </div>
+
+  <div id="tab-groups" class="card" style="display:none;">
+    <h2>归并告警</h2>
+    {% if groups %}
+      {% for g in groups %}
+      <div style="border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px; overflow:hidden;">
+        <div style="background:#f8fafc; padding:14px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #e2e8f0;">
+          <strong style="font-size:15px;">{{ g.leader.threat_name or '-' }}-{{ g.leader.result or '-' }}</strong>
+          <span style="font-size:13px;">
+            <span class="muted">研判结论</span>
+            {% if g.leader.judge_conclusion == '有效' %}<span class="badge status-success">有效</span>
+            {% elif g.leader.judge_conclusion == '无效' %}<span class="badge status-failed">无效</span>
+            {% else %}<span class="badge status-partial">{{ g.leader.judge_conclusion or '-' }}</span>{% endif %}
+          </span>
+          <span style="font-size:13px;">
+            <span class="muted">攻击结果</span>
+            {% if g.leader.judge_result == '成功' %}<span class="badge status-success">成功</span>
+            {% elif g.leader.judge_result == '失败' %}<span class="badge status-failed">失败</span>
+            {% else %}<span class="badge status-partial">{{ g.leader.judge_result or '-' }}</span>{% endif %}
+          </span>
+          <span style="margin-left:auto;" class="muted">{{ g.members|length }} 条相似</span>
+        </div>
+        <table style="margin:0;">
+          <thead>
+            <tr><th>ID</th><th>源地址</th><th>目的地址</th><th>类型</th><th>名称</th><th>URI</th><th>操作</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{{ g.leader.id }}</td>
+              <td>{{ g.leader.sip or '-' }}{% if g.leader.sport %}:{{ g.leader.sport }}{% endif %}</td>
+              <td>{{ g.leader.dip or '-' }}{% if g.leader.dport %}:{{ g.leader.dport }}{% endif %}</td>
+              <td>{{ g.leader.vuln_type or '-' }}</td>
+              <td>{{ g.leader.vuln_name or '-' }}</td>
+              <td class="uri" title="{{ g.leader.uri or '' }}">{{ g.leader.uri or '-' }}</td>
+              <td><a class="link" href="/alarms/{{ g.leader.id }}">查看</a></td>
+            </tr>
+            {% for m in g.members %}
+            <tr>
+              <td>{{ m.id }}</td>
+              <td>{{ m.sip or '-' }}{% if m.sport %}:{{ m.sport }}{% endif %}</td>
+              <td>{{ m.dip or '-' }}{% if m.dport %}:{{ m.dport }}{% endif %}</td>
+              <td>{{ m.vuln_type or '-' }}</td>
+              <td>{{ m.vuln_name or '-' }}</td>
+              <td class="uri" title="{{ m.uri or '' }}">{{ m.uri or '-' }}</td>
+              <td><a class="link" href="/alarms/{{ m.id }}">查看</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endfor %}
+    {% else %}
+    <div class="empty">暂无归并告警</div>
+    {% endif %}
+  </div>
+
+  <div id="tab-events" class="card" style="display:none;">
+    <h2>事件</h2>
+    {% if events %}
+      {% for e in events %}
+      <div style="border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px; overflow:hidden;">
+        <div style="background:#f8fafc; padding:16px;">
+          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+            <strong style="font-size:16px;">{{ e.event_title or '-' }}</strong>
+            {% if e.severity == '高' %}<span class="badge status-failed">高危</span>
+            {% elif e.severity == '中' %}<span class="badge status-partial">中危</span>
+            {% elif e.severity == '低' %}<span class="badge status-success">低危</span>
+            {% else %}<span class="badge status-partial">{{ e.severity }}</span>{% endif %}
+          </div>
+          {% if e.event_summary %}
+          <div style="font-size:13px; color:#475569; line-height:1.7;">
+            <span class="muted">描述：</span>{{ e.event_summary }}
+          </div>
+          {% endif %}
+          {% if e.advice %}
+          <div style="font-size:13px; color:#334155; margin-top:8px;">
+            <div class="muted" style="margin-bottom:4px;">处置建议：</div>
+            {% for a in e.advice %}<div style="margin:3px 0;">· {{ a }}</div>{% endfor %}
+          </div>
+          {% endif %}
+          {% if e.error %}<div style="color:#b91c1c; font-size:13px; margin-top:8px;">{{ e.error }}</div>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+    <div class="empty">暂无事件</div>
+    {% endif %}
+  </div>
+
+  <div id="alarmModal" class="raw-modal" style="display:none;">
+    <div class="raw-modal-backdrop" onclick="closeAlarmModal()"></div>
+    <div class="raw-modal-box">
+      <div class="raw-modal-header">
+        <span id="alarmModalTitle">告警详情</span>
+        <button type="button" onclick="closeAlarmModal()" style="padding:6px 14px; border:none; border-radius:6px; background:#334155; color:#e2e8f0; font-size:13px; cursor:pointer;">关闭</button>
+      </div>
+      <pre id="alarmModalContent" style="margin:0; padding:16px 20px; overflow:auto; font-size:13px; line-height:1.6; color:#e2e8f0; white-space:pre-wrap; word-break:break-all; flex:1; background:#0f172a;"></pre>
+    </div>
+  </div>
+
+  <style>
+    .tab-btn {
+      padding: 9px 20px; border: 1px solid #cbd5e1; border-radius: 8px;
+      background: #fff; color: #334155; font-size: 14px; cursor: pointer;
+    }
+    .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .raw-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .raw-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+    .raw-modal-box { position: relative; background: #0f172a; border-radius: 12px; width: 82%; max-width: 1000px; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+    .raw-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #1e293b; color: #e2e8f0; font-size: 15px; font-weight: 600; }
+  </style>
+
+  <script>
+    function switchTab(id, btn) {
+      ['tab-alarms', 'tab-groups', 'tab-events'].forEach(function (tid) {
+        document.getElementById(tid).style.display = 'none';
+      });
+      document.getElementById(id).style.display = 'block';
+      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+    }
+    async function viewAlarm(id) {
+      document.getElementById('alarmModalTitle').textContent = '告警 #' + id + ' 详情';
+      document.getElementById('alarmModalContent').textContent = '加载中...';
+      document.getElementById('alarmModal').style.display = 'flex';
+      try {
+        var resp = await fetch('/alarms/' + id + '/raw');
+        var data = await resp.json();
+        document.getElementById('alarmModalContent').textContent = JSON.stringify(data, null, 2);
+      } catch (e) {
+        document.getElementById('alarmModalContent').textContent = '加载失败：' + String(e);
+      }
+    }
+    function closeAlarmModal() {
+      document.getElementById('alarmModal').style.display = 'none';
+    }
+  </script>
+{% endblock %}

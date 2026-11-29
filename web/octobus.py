@@ -1,0 +1,79 @@
+import json
+import os
+import urllib.parse
+import urllib.request
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from auth import get_current_user
+from core import templates
+
+router = APIRouter()
+
+OCTOBUS_URL = os.environ.get("OCTOBUS_URL", "http://octobus:9000")
+OCTOBUS_ADMIN_TOKEN = os.environ.get("OCTOBUS_ADMIN_TOKEN", "")
+
+
+def fetch_octobus_logs(
+    capset: Optional[str] = None,
+    instance: Optional[str] = None,
+    service: Optional[str] = None,
+    limit: int = 200,
+) -> list[dict]:
+    """调 OctoBus admin API 获取 access.log 调用记录（NDJSON，每行一个 JSON）。"""
+    params = []
+    if capset:
+        params.append(f"capset={urllib.parse.quote(capset)}")
+    if instance:
+        params.append(f"instance={urllib.parse.quote(instance)}")
+    if service:
+        params.append(f"service={urllib.parse.quote(service)}")
+    if limit:
+        params.append(f"limit={limit}")
+    url = f"{OCTOBUS_URL}/admin/v1/logs/access"
+    if params:
+        url += "?" + "&".join(params)
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {OCTOBUS_ADMIN_TOKEN}"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        content = resp.read().decode("utf-8")
+    records = []
+    for line in content.strip().split("\n"):
+        line = line.strip()
+        if line:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("protocol") == "grpc_reflection":
+                continue
+            records.append(rec)
+    records.reverse()
+    return records
+
+
+@router.get("/octobus", response_class=HTMLResponse)
+def octobus_logs_page(request: Request, user: str = Depends(get_current_user)):
+    return templates.TemplateResponse(
+        "octobus.html",
+        {"request": request, "username": user},
+    )
+
+
+@router.get("/octobus/logs")
+def octobus_logs_api(
+    request: Request,
+    capset: Optional[str] = None,
+    instance: Optional[str] = None,
+    service: Optional[str] = None,
+    user: str = Depends(get_current_user),
+):
+    try:
+        records = fetch_octobus_logs(capset=capset, instance=instance, service=service)
+        return JSONResponse(content={"ok": True, "records": records})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})

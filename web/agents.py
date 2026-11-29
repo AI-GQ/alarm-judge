@@ -1,0 +1,94 @@
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from agentcompose import _call_agentcompose, fetch_projects_and_agents
+from auth import get_current_user
+from core import templates
+
+router = APIRouter()
+
+
+@router.get("/agents", response_class=HTMLResponse)
+def agents_page(request: Request, user: str = Depends(get_current_user)):
+    projects = []
+    error = None
+    try:
+        projects = fetch_projects_and_agents()
+    except Exception as exc:
+        error = f"无法连接 agent-compose：{exc}"
+    return templates.TemplateResponse(
+        "agents.html",
+        {"request": request, "username": user, "projects": projects, "error": error},
+    )
+
+
+@router.get("/agents/runs")
+def agent_runs_endpoint(
+    request: Request,
+    project_id: str,
+    agent_name: str,
+    user: str = Depends(get_current_user),
+):
+    """获取某个 agent 的历史 run（会话）列表。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.RunService/ListRuns",
+            {"projectId": project_id, "agentName": agent_name, "limit": 100},
+        )
+        return JSONResponse(content={"ok": True, "runs": result.get("runs", [])})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@router.get("/agents/run")
+def agent_run_detail_endpoint(
+    request: Request,
+    run_id: str,
+    project_id: str,
+    user: str = Depends(get_current_user),
+):
+    """获取单个 run 的完整详情（prompt + output）。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.RunService/GetRun",
+            {"runId": run_id, "projectId": project_id},
+        )
+        return JSONResponse(content={"ok": True, "run": result.get("run", {})})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@router.get("/agents/scheduler-runs")
+def scheduler_runs_endpoint(
+    request: Request,
+    project_id: str,
+    agent_name: str,
+    user: str = Depends(get_current_user),
+):
+    """获取某个 agent 的 scheduler run（任务）列表。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.ProjectService/ListSchedulerRuns",
+            {"project": {"projectId": project_id}, "agentName": agent_name, "limit": 100},
+        )
+        return JSONResponse(content={"ok": True, "runs": result.get("runs", [])})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@router.get("/agents/scheduler-run")
+def scheduler_run_detail_endpoint(
+    request: Request,
+    run_id: str,
+    project_id: str,
+    user: str = Depends(get_current_user),
+):
+    """获取单个 scheduler run 的详情（result_json + payload_json）。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.ProjectService/GetSchedulerRun",
+            {"project": {"projectId": project_id}, "runId": run_id},
+        )
+        return JSONResponse(content={"ok": True, "run": result.get("run", {})})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})

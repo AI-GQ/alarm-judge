@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}任务提交 - Alarm Judge{% endblock %}
+{% block content %}
+  <div class="page-title">任务提交</div>
+
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+
+  <div class="card">
+    <h2>导入告警文件</h2>
+    <form action="/tasks/import" method="post" enctype="multipart/form-data" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+      <input type="file" name="files" multiple accept=".json,application/json" required
+             style="flex:1; min-width:200px; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#fff;">
+      <label style="display:flex; align-items:center; gap:6px; font-size:14px; color:#334155; white-space:nowrap;">
+        <input type="checkbox" name="create_judge_tasks" value="true" style="width:16px; height:16px;">
+        导入后自动研判
+      </label>
+      <button type="submit" style="padding:10px 22px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">导 入</button>
+    </form>
+    <div class="muted" style="margin-top:8px;">支持同时上传多个 JSON 文件，每个文件可为单个告警对象或告警数组。</div>
+  </div>
+
+  <div class="card">
+    <h2>导入任务列表</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>文件</th>
+          <th>文件数</th>
+          <th>告警数</th>
+          <th>状态</th>
+          <th>研判进度</th>
+          <th>导入时间</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in tasks %}
+        <tr>
+          <td>{{ t.id }}</td>
+          <td class="uri" title="{{ t.filenames }}">{{ t.filenames }}</td>
+          <td>{{ t.file_count }}</td>
+          <td>{{ t.alarm_count }}</td>
+          <td><span class="badge status-{{ t.status }}">{{ t.status }}</span></td>
+          <td>{% if t.judge_enabled %}{{ t.judge_done }}/{{ t.judge_total }}{% else %}<span class="muted">-</span>{% endif %}</td>
+          <td>{{ t.created_at }}</td>
+          <td><a class="link" href="/tasks/{{ t.id }}">详情</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="empty">暂无导入任务</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

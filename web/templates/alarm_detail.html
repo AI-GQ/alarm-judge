@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+{% block title %}告警 #{{ alarm.id }} - Alarm Judge{% endblock %}
+{% block content %}
+  {% set p = alarm.payload %}
+  <div class="page-title" style="display:flex; justify-content:space-between; align-items:center;">
+    <span>告警 #{{ alarm.id }} 详情</span>
+    <div style="display:flex; gap:12px; align-items:center;">
+      <button type="button" id="judgeBtn" onclick="judge()" style="padding:8px 16px; border:none; border-radius:8px; background:#16a34a; color:#fff; font-size:14px; cursor:pointer;">AI 研判</button>
+      <button type="button" onclick="showJudgements()" style="padding:8px 16px; border:none; border-radius:8px; background:#64748b; color:#fff; font-size:14px; cursor:pointer;">研判历史</button>
+      <button type="button" onclick="showRaw()" style="padding:8px 16px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">原始文件查询</button>
+      <a class="link" href="/tasks/{{ alarm.task_id }}" style="font-size:14px;">← 返回任务</a>
+    </div>
+  </div>
+
+  <div class="card" id="judgeCard" style="display:none;">
+    <h2>AI 研判结果</h2>
+    <div id="judgeResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>基本信息</h2>
+    <table>
+      <tbody>
+        <tr><th style="width:140px;">源地址</th><td>{{ p.sip or '-' }}{% if p.sport %}:{{ p.sport }}{% endif %}</td>
+            <th style="width:140px;">目的地址</th><td>{{ p.dip or '-' }}{% if p.dport %}:{{ p.dport }}{% endif %}</td></tr>
+        <tr><th>Host</th><td>{{ p.host or '-' }}</td>
+            <th>受害主机</th><td>{{ p.victim or '-' }}</td></tr>
+        <tr><th>攻击者</th><td>{{ p.attacker or '-' }}</td>
+            <th>类别</th><td>{{ p.category or '-' }}</td></tr>
+        {% if alarm.is_ioc %}
+        <tr><th>IOC 值</th><td>{{ p.ioc_value or '-' }}</td>
+            <th>恶意家族</th><td>{{ p.malicious_family or '-' }}</td></tr>
+        <tr><th>协议</th><td>{{ p.protocol or '-' }}</td>
+            <th>MD5</th><td style="word-break:break-all;">{{ p.md5 or '-' }}</td></tr>
+        <tr><th>发送者</th><td>{{ p.sender or '-' }}</td>
+            <th>威胁名称</th><td>{{ p.threat_name or '-' }}</td></tr>
+        {% else %}
+        <tr><th>漏洞类型</th><td>{{ p.vuln_type or '-' }}</td>
+            <th>漏洞名称</th><td>{{ p.vuln_name or p.threat_name or '-' }}</td></tr>
+        <tr><th>请求方法</th><td>{{ p.req_method or '-' }}</td>
+            <th>URI</th><td class="uri" title="{{ p.uri or '' }}">{{ p.uri or '-' }}</td></tr>
+        <tr><th>文件</th><td>{{ p.file_name or '-' }}</td>
+            <th>状态码</th><td>{{ p.status_code or '-' }}</td></tr>
+        <tr><th>User-Agent</th><td colspan="3" style="word-break:break-all;">{{ p.agent or '-' }}</td></tr>
+        {% endif %}
+        <tr><th>发布时间</th><td>{{ p.vuln_release or '-' }}</td>
+            <th>访问时间</th><td>{{ p.last_access_time | ts }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>漏洞描述</h2>
+    {% if p.vuln_desc %}<p style="font-size:14px; line-height:1.7; margin-bottom:12px;">{{ p.vuln_desc }}</p>{% endif %}
+    {% if p.vuln_harm %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">危害</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_harm }}</p>{% endif %}
+    {% if p.vuln_solution %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解决方案</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_solution }}</p>{% endif %}
+    {% if not p.vuln_desc and not p.vuln_harm and not p.vuln_solution %}<div class="muted">无描述信息</div>{% endif %}
+  </div>
+
+  {% if alarm.is_ioc %}
+  <div class="card">
+    <h2>载荷 (Payload)</h2>
+    {% if p.payload %}
+    <h3 style="font-size:13px; color:#334155; margin:6px 0;">base64 原文</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap; word-break:break-all;">{{ p.payload }}</pre>
+    {% if alarm.payload_decoded_text %}
+    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解码后文本</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ alarm.payload_decoded_text }}</pre>
+    {% endif %}
+    {% if alarm.payload_decoded_hex %}
+    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解码后 Hex</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap; word-break:break-all;">{{ alarm.payload_decoded_hex }}</pre>
+    {% endif %}
+    {% else %}
+    <div class="muted">无载荷数据</div>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="card">
+    <h2>HTTP 请求</h2>
+    {% if p.req_header %}
+    <h3 style="font-size:13px; color:#334155; margin:6px 0;">请求头</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ p.req_header }}</pre>
+    {% endif %}
+    {% if p.req_param %}
+    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">请求参数</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ p.req_param }}</pre>
+    {% endif %}
+    {% if p.req_body %}
+    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">请求体</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ p.req_body }}</pre>
+    {% endif %}
+    {% if not p.req_header and not p.req_param and not p.req_body %}<div class="muted">无请求数据</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>HTTP 响应</h2>
+    {% if p.rsp_header %}
+    <h3 style="font-size:13px; color:#334155; margin:6px 0;">响应头</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ p.rsp_header }}</pre>
+    {% endif %}
+    {% if p.rsp_body %}
+    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">响应体</h3>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:400px; white-space:pre-wrap;">{{ p.rsp_body }}</pre>
+    {% endif %}
+    {% if not p.rsp_header and not p.rsp_body %}<div class="muted">无响应数据</div>{% endif %}
+  </div>
+  {% endif %}
+
+  <div id="rawModal" class="raw-modal" style="display:none;">
+    <div class="raw-modal-backdrop" onclick="closeRaw()"></div>
+    <div class="raw-modal-box">
+      <div class="raw-modal-header">
+        <span>原始 JSON</span>
+        <button type="button" onclick="closeRaw()" style="padding:6px 14px; border:none; border-radius:6px; background:#334155; color:#e2e8f0; font-size:13px; cursor:pointer;">关闭</button>
+      </div>
+      <pre id="rawContent" class="raw-pre"></pre>
+    </div>
+  </div>
+
+  <div id="judgementsModal" class="raw-modal" style="display:none;">
+    <div class="raw-modal-backdrop" onclick="closeJudgements()"></div>
+    <div class="raw-modal-box" style="background:#fff;">
+      <div class="raw-modal-header" style="color:#0f172a; border-bottom:1px solid #e2e8f0;">
+        <span id="judgementsModalTitle">研判历史</span>
+        <button type="button" onclick="closeJudgements()" style="padding:6px 14px; border:none; border-radius:6px; background:#334155; color:#e2e8f0; font-size:13px; cursor:pointer;">关闭</button>
+      </div>
+      <div id="judgementsContent" style="padding:16px 20px; overflow:auto; flex:1;"></div>
+    </div>
+  </div>
+
+  <style>
+    .raw-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .raw-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+    .raw-modal-box { position: relative; background: #0f172a; border-radius: 12px; width: 82%; max-width: 1000px; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+    .raw-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #1e293b; color: #e2e8f0; font-size: 15px; font-weight: 600; }
+    .raw-pre { margin: 0; padding: 16px 20px; overflow: auto; font-size: 13px; line-height: 1.6; color: #e2e8f0; white-space: pre-wrap; word-break: break-all; flex: 1; }
+    .j-key { color: #7dd3fc; }
+    .j-str { color: #86efac; }
+    .j-num { color: #fbbf24; }
+    .j-bool { color: #f472b6; }
+    .j-null { color: #94a3b8; }
+  </style>
+
+  <script>
+    var NL = String.fromCharCode(10);
+    function esc(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function renderJson(val, indent) {
+      indent = indent || 0;
+      var pad = '  '.repeat(indent);
+      var padInner = '  '.repeat(indent + 1);
+      if (val === null) return '<span class="j-null">null</span>';
+      var t = typeof val;
+      if (t === 'boolean') return '<span class="j-bool">' + val + '</span>';
+      if (t === 'number') return '<span class="j-num">' + val + '</span>';
+      if (t === 'string') return '<span class="j-str">' + esc(JSON.stringify(val)) + '</span>';
+      if (Array.isArray(val)) {
+        if (val.length === 0) return '[]';
+        var items = val.map(function (x) { return padInner + renderJson(x, indent + 1); });
+        return '[' + NL + items.join(',' + NL) + NL + pad + ']';
+      }
+      var keys = Object.keys(val);
+      if (keys.length === 0) return '{}';
+      var parts = keys.map(function (k) {
+        return padInner + '<span class="j-key">' + esc(JSON.stringify(k)) + '</span>: ' + renderJson(val[k], indent + 1);
+      });
+      return '{' + NL + parts.join(',' + NL) + NL + pad + '}';
+    }
+    async function showRaw() {
+      var resp = await fetch('/alarms/{{ alarm.id }}/raw');
+      var data = await resp.json();
+      document.getElementById('rawContent').innerHTML = renderJson(data, 0);
+      document.getElementById('rawModal').style.display = 'flex';
+    }
+    function closeRaw() {
+      document.getElementById('rawModal').style.display = 'none';
+    }
+    async function showJudgements() {
+      document.getElementById('judgementsModalTitle').textContent = '研判历史';
+      document.getElementById('judgementsContent').innerHTML = '<div class="muted">加载中...</div>';
+      document.getElementById('judgementsModal').style.display = 'flex';
+      try {
+        var resp = await fetch('/alarms/{{ alarm.id }}/judgements');
+        var data = await resp.json();
+        if (data.ok) {
+          renderJudgements(data.judgements);
+        } else {
+          document.getElementById('judgementsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+        }
+      } catch (e) {
+        document.getElementById('judgementsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+      }
+    }
+    function closeJudgements() {
+      document.getElementById('judgementsModal').style.display = 'none';
+    }
+    var currentJudgements = [];
+    function renderJudgements(judgements) {
+      currentJudgements = judgements || [];
+      if (!judgements || !judgements.length) {
+        document.getElementById('judgementsContent').innerHTML = '<div class="empty">暂无研判记录</div>';
+        return;
+      }
+      var html = '<table><thead><tr><th>时间</th><th>状态</th><th>告警结论</th><th>攻击结果</th><th>会话 ID</th><th>操作</th></tr></thead><tbody>';
+      judgements.forEach(function (j, idx) {
+        var st = j.status;
+        var badge = '';
+        if (st === 'success') { st = '成功'; badge = 'status-success'; }
+        else if (st === 'running') { st = '研判中'; badge = 'status-partial'; }
+        else if (st === 'failed') { st = '失败'; badge = 'status-failed'; }
+        html += '<tr>'
+          + '<td>' + esc(j.created_at || '-') + '</td>'
+          + '<td>' + (badge ? '<span class="badge ' + badge + '">' + esc(st) + '</span>' : esc(st)) + '</td>'
+          + '<td>' + esc(j.alert_conclusion || '-') + '</td>'
+          + '<td>' + esc(j.behavioral_result || '-') + '</td>'
+          + '<td style="font-family:monospace; font-size:12px;">' + esc(j.run_id || '-') + '</td>'
+          + '<td><a class="link" href="javascript:void(0)" onclick="showJudgementDetail(' + idx + ')">详情</a></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      document.getElementById('judgementsContent').innerHTML = html;
+    }
+    function showJudgementDetail(idx) {
+      var j = currentJudgements[idx];
+      if (!j) { return; }
+      var html = '';
+      html += '<div style="margin-bottom:14px;">';
+      html += '<button type="button" onclick="showJudgements()" style="padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">← 返回列表</button>';
+      html += '</div>';
+      var overview = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+        + '<span class="muted">研判结论</span>'
+        + '<span class="badge ' + conclusionBadge(j.alert_conclusion) + '" style="font-size:14px;">' + esc(j.alert_conclusion || '-') + '</span>'
+        + '<span class="muted" style="margin-left:14px;">攻击结果</span>'
+        + '<span class="badge ' + conclusionBadge(j.behavioral_result) + '" style="font-size:14px;">' + esc(j.behavioral_result || '-') + '</span>'
+        + (j.run_id ? '<span class="muted" style="margin-left:14px;">会话 ID</span><span style="font-size:13px; font-family:monospace;">' + esc(j.run_id) + '</span>' : '')
+        + '</div>';
+      html += block('结论概览', overview);
+      if (j.detailed_analysis) {
+        html += block('详细分析', '<div style="font-size:14px; line-height:1.7; white-space:pre-wrap; max-height:340px; overflow-y:auto;">' + esc(j.detailed_analysis) + '</div>');
+      }
+      if (j.analysis) {
+        html += block('研判总结', '<div style="font-size:14px; line-height:1.7; white-space:pre-wrap; max-height:340px; overflow-y:auto;">' + esc(j.analysis) + '</div>');
+      }
+      if (j.advice && j.advice.length) {
+        var items = '';
+        j.advice.forEach(function (a) { items += '<li>' + esc(a) + '</li>'; });
+        html += block('处置建议', '<ul style="margin:0 0 0 18px; font-size:14px; line-height:1.8;">' + items + '</ul>');
+      }
+      document.getElementById('judgementsContent').innerHTML = html;
+    }
+    function conclusionBadge(v) {
+      if (v === '有效' || v === '成功') return 'status-success';
+      if (v === '无效' || v === '失败') return 'status-failed';
+      return 'status-partial';
+    }
+    async function judge() {
+      var btn = document.getElementById('judgeBtn');
+      var card = document.getElementById('judgeCard');
+      var box = document.getElementById('judgeResult');
+      btn.disabled = true;
+      btn.textContent = '研判中...';
+      card.style.display = 'block';
+      box.innerHTML = '<div class="muted">正在研判，实时输出如下...</div>';
+      var streamDiv = document.createElement('div');
+      streamDiv.style.cssText = 'background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; font-family:monospace; white-space:pre-wrap; max-height:400px; overflow:auto; margin-bottom:16px;';
+      box.appendChild(streamDiv);
+      var streamText = '';
+      try {
+        var resp = await fetch('/alarms/{{ alarm.id }}/judge/stream', { method: 'POST' });
+        var reader = resp.body.getReader();
+        var decoder = new TextDecoder();
+        var buffer = '';
+        while (true) {
+          var rd = await reader.read();
+          if (rd.done) break;
+          buffer += decoder.decode(rd.value, { stream: true });
+          var parts = buffer.split('\n\n');
+          buffer = parts.pop();
+          for (var p of parts) {
+            var line = p.trim();
+            if (!line.startsWith('data: ')) continue;
+            var msg;
+            try { msg = JSON.parse(line.slice(6)); } catch (e) { continue; }
+            if (msg.type === 'chunk') {
+              streamText += msg.chunk;
+              streamDiv.textContent = streamText;
+              streamDiv.scrollTop = streamDiv.scrollHeight;
+            } else if (msg.type === 'done') {
+              streamDiv.style.display = 'none';
+              if (msg.run_id) { msg.conclusion.run_id = msg.run_id; }
+              renderJudgeResult(msg.conclusion);
+            } else if (msg.type === 'error') {
+              box.innerHTML = '<div class="flash">研判失败：' + esc(msg.error) + '</div>';
+            }
+          }
+        }
+      } catch (e) {
+        box.innerHTML = '<div class="flash">研判失败：' + esc(String(e)) + '</div>';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'AI 研判';
+      }
+    }
+    function block(title, innerHtml) {
+      return '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">'
+        + '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">' + title + '</div>'
+        + innerHtml
+        + '</div>';
+    }
+    function renderJudgeResult(c) {
+      if (!c) { return; }
+      var html = '';
+      var overview = '<div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">'
+        + '<span class="muted">研判结论</span>'
+        + '<span class="badge ' + conclusionBadge(c.alert_conclusion) + '" style="font-size:14px;">' + esc(c.alert_conclusion || '-') + '</span>'
+        + '<span class="muted" style="margin-left:14px;">攻击结果</span>'
+        + '<span class="badge ' + conclusionBadge(c.behavioral_result) + '" style="font-size:14px;">' + esc(c.behavioral_result || '-') + '</span>'
+        + (c.run_id ? '<span class="muted" style="margin-left:14px;">会话 ID</span><span style="font-size:13px; font-family:monospace;">' + esc(c.run_id) + '</span>' : '')
+        + '</div>';
+      html += block('结论概览', overview);
+      if (c.detailed_analysis) {
+        html += block('详细分析', '<div style="font-size:14px; line-height:1.7; white-space:pre-wrap; max-height:340px; overflow-y:auto; padding-right:4px;">' + esc(c.detailed_analysis) + '</div>');
+      }
+      if (c.analysis) {
+        html += block('研判总结', '<div style="font-size:14px; line-height:1.7; white-space:pre-wrap; max-height:340px; overflow-y:auto; padding-right:4px;">' + esc(c.analysis) + '</div>');
+      }
+      if (c.advice && c.advice.length) {
+        var items = '';
+        c.advice.forEach(function (a) { items += '<li>' + esc(a) + '</li>'; });
+        html += block('处置建议', '<ul style="margin:0 0 0 18px; font-size:14px; line-height:1.8;">' + items + '</ul>');
+      }
+      document.getElementById('judgeResult').innerHTML = html;
+    }
+{% if auto_judge %}
+    window.addEventListener('DOMContentLoaded', function () { judge(); });
+{% elif judgement and judgement.status == 'success' %}
+    window.addEventListener('DOMContentLoaded', function () {
+      document.getElementById('judgeCard').style.display = 'block';
+      renderJudgeResult({{ judgement | tojson }});
+    });
+{% endif %}
+  </script>
+{% endblock %}

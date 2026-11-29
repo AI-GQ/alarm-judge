@@ -1,0 +1,12 @@
+{
+  "schema": "chaitin.octobus.service.v1",
+  "name": "ioc-search",
+  "displayName": "IOC Search",
+  "description": "Search threat indicators (IOC) via Threatbook DNS intelligence.",
+  "proto": {
+    "roots": ["proto"],
+    "files": ["proto/ioc_search.proto"]
+  },
+  "configSchema": "config.schema.json",
+  "secretSchema": "secret.schema.json"
+}

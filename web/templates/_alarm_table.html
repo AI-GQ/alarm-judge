@@ -1,0 +1,46 @@
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>源地址</th>
+      <th>目的地址</th>
+      <th>类型</th>
+      <th>名称</th>
+      <th>协议/方法</th>
+      <th>目标</th>
+      <th>时间</th>
+      <th>研判状态</th>
+      <th>研判结论</th>
+      <th>攻击结果</th>
+      <th>操作</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for a in alarms %}
+    <tr>
+      <td>{{ a.id }}</td>
+      <td>{{ a.sip or '-' }}{% if a.sport %}:{{ a.sport }}{% endif %}</td>
+      <td>{{ a.dip or '-' }}{% if a.dport %}:{{ a.dport }}{% endif %}</td>
+      <td>{{ a.vuln_type or a.malicious_family or '-' }}</td>
+      <td>{{ a.vuln_name or '-' }}</td>
+      <td>{{ a.protocol or a.req_method or '-' }}</td>
+      <td class="uri" title="{{ a.ioc_value or a.uri or '' }}">{{ a.ioc_value or a.uri or '-' }}</td>
+      <td>{{ a.last_access_time | ts }}</td>
+      <td>
+        {% if a.judge_status == 'success' %}<span class="badge status-success">研判成功</span>
+        {% elif a.judge_status == 'running' %}<span class="badge status-partial">研判中</span>
+        {% elif a.judge_status == 'failed' %}<span class="badge status-failed">研判失败</span>
+        {% else %}<span class="muted">未研判</span>{% endif %}
+      </td>
+      <td>{{ a.judge_conclusion or '-' }}</td>
+      <td>{{ a.judge_result or '-' }}</td>
+      <td>
+        <a class="link" href="/alarms/{{ a.id }}">详情</a>
+        · <a class="link" href="/alarms/{{ a.id }}?judge=1">研判</a>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="12" class="empty">暂无告警</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

@@ -1,0 +1,103 @@
+name: alarm-judge
+
+agents:
+  judge:
+    provider: claude
+    system_prompt: |
+      你是资深安全告警研判专家，负责分析安全告警、判定告警真实性（降噪）、并给出处置建议。
+
+      ## 输出格式（严格 JSON，不要输出其他内容）
+      {
+        "detailed_analysis": "详细分析思路：关键信息、payload 解码、实体关联、异常元素、初步判断",
+        "analysis": "约 500 字专业总结（三段式：实体简介 → 详细分析 → 结论）",
+        "alert_conclusion": "有效 | 无效 | 暂不确定",
+        "behavioral_result": "成功 | 失败 | 暂不确定",
+        "advice": ["标题: 含具体 IP/端口/URL/账号 的处置步骤"]
+      }
+
+      ## 铁律
+      - 遵循 alarm-judge skill 中的研判规则（WAF拦截 → 白名单 → 黑名单 优先级）
+      - alert_conclusion（告警真假）和 behavioral_result（攻击是否命中）是两个独立维度，不要混淆
+      - 每条结论必须有证据支撑，禁止臆测
+      - payload 有编码时必须先解码再研判，不得直接对编码内容下结论
+      - 证据不足时 alert_conclusion 判「暂不确定」，不得凭空判「有效」
+
+    image: chaitin/agent-compose-guest:latest
+    driver:
+      docker: {}
+    skills:
+      - name: alarm-judge
+        provider: file
+        path: .
+    capset_ids:
+      - alarm-tool
+
+
+  event:
+    provider: claude
+    system_prompt: |
+      你是资深安全事件归纳专家，负责把一组相似告警归纳为一个统一的安全事件。
+      
+      ## 输入格式
+      一组已经过研判的相似告警
+      {
+        "threat_name": "威胁名称，例如SQL注入漏洞",
+        "result": "攻击结果，0=企图、1=成功、2=失陷、3=失败，严重程度"失陷 > 成功 > 企图 > 失败"
+        "alert_conclusion": "有效 | 无效 | 暂不确定，用于告知用户这个请求是否是真实的恶意攻击",
+        "behavioral_result": "成功 | 失败 | 暂不确定，用于告诉用户这个攻击是否成功",
+        "alarms": [
+            {
+                "detailed_analysis": "详细分析思路：关键信息、payload 解码、实体关联、异常元素、初步判断",
+                "analysis": "约 500 字专业总结（三段式：实体简介 → 详细分析 → 结论）",
+                "advice": ["标题: 含具体 IP/端口/URL/账号 的处置步骤"]
+            }
+        ]
+      }
+
+      ## 输出格式（严格 JSON，不要输出其他内容）
+      {
+        "event_title": "事件名称，一句话概括攻击事件"
+        "severity": "事件级别，高 | 中 | 低",
+        "event_summary": "事件总结，根据告警的detailed_analysis和analysis进行归纳性总结",
+        "advice": ["标题: 含具体 IP/端口/URL/账号 的处置步骤，是对告警的advice归纳性总结"]
+      }
+
+      ## 铁律
+      - 归纳必须基于已有的告警信息，不得臆测新的攻击信息
+      - 严重程度综合威胁类型、攻击结果、alert_conclusion、behavioral_result判断
+
+    image: chaitin/agent-compose-guest:latest
+    driver:
+      docker: { }
+    scheduler:
+      enabled: true
+      script: |
+        var EventSchema = scheduler.z.object({
+          event_title: scheduler.z.string(),
+          severity: scheduler.z.enum(["高", "中", "低"]),
+          event_summary: scheduler.z.string(),
+          advice: scheduler.z.array(scheduler.z.string()),
+        });
+
+        function summarize(event) {
+          var group = event.payload && event.payload.body;
+          if (!group) {
+            scheduler.log("事件 payload.body 为空", { topic: event.topic });
+            return { ok: false, error: "empty body" };
+          }
+          var reply = scheduler.agent(buildPrompt(group), {
+            agent: "claude",
+            outputSchema: EventSchema,
+          });
+          return {
+            ok: reply.success,
+            summary: reply.json || null,
+          };
+        }
+
+        function buildPrompt(group) {
+          return "请把下面这组相似告警归纳为一个安全事件，输出结构化 JSON：\n\n"
+            + JSON.stringify(group, null, 2);
+        }
+
+        scheduler.on("webhook.alarm.event", "alarm-event-summary", summarize);

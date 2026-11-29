@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}OctoBus记录 - Alarm Judge{% endblock %}
+{% block content %}
+<div class="page-title">OctoBus记录</div>
+
+<div class="card">
+  <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+    <input type="text" id="fCapset" placeholder="capset（如 alarm-tool）"
+           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
+    <input type="text" id="fInstance" placeholder="instance（如 ioc-search）"
+           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
+    <input type="text" id="fService" placeholder="service"
+           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:180px;">
+    <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">查 询</button>
+    <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">刷 新</button>
+  </div>
+</div>
+
+<div class="card">
+  <div id="logsContent"><div class="muted">加载中...</div></div>
+</div>
+
+<script>
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function fmtTs(s) {
+    if (!s) return '-';
+    try { return new Date(s).toLocaleString('zh-CN', { hour12: false }); } catch (e) { return s; }
+  }
+  function fmtDur(ms) {
+    if (ms == null) return '-';
+    if (ms < 1000) return ms + 'ms';
+    return (ms / 1000).toFixed(1) + 's';
+  }
+  async function loadLogs() {
+    document.getElementById('logsContent').innerHTML = '<div class="muted">加载中...</div>';
+    var params = new URLSearchParams();
+    var c = document.getElementById('fCapset').value.trim();
+    var i = document.getElementById('fInstance').value.trim();
+    var s = document.getElementById('fService').value.trim();
+    if (c) params.set('capset', c);
+    if (i) params.set('instance', i);
+    if (s) params.set('service', s);
+    try {
+      var resp = await fetch('/octobus/logs?' + params.toString());
+      var data = await resp.json();
+      if (data.ok) {
+        renderLogs(data.records);
+      } else {
+        document.getElementById('logsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('logsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderLogs(records) {
+    if (!records || !records.length) {
+      document.getElementById('logsContent').innerHTML = '<div class="empty">暂无调用记录</div>';
+      return;
+    }
+    var html = '<table><thead><tr>'
+      + '<th>时间</th><th>协议</th><th>capset</th><th>service</th><th>instance</th><th>方法</th><th>状态</th><th>耗时</th><th>来源</th>'
+      + '</tr></thead><tbody>';
+    records.forEach(function (r) {
+      var st = r.http_status || r.grpc_code || '-';
+      var stBadge = '';
+      if (r.http_status && r.http_status >= 400) stBadge = 'status-failed';
+      else if (r.http_status) stBadge = 'status-success';
+      html += '<tr>'
+        + '<td>' + esc(fmtTs(r.ts)) + '</td>'
+        + '<td>' + esc(r.protocol || '-') + '</td>'
+        + '<td>' + esc(r.capset || '-') + '</td>'
+        + '<td>' + esc(r.service || '-') + '</td>'
+        + '<td>' + esc(r.instance || '-') + '</td>'
+        + '<td>' + esc(r.method || r.tool || '-') + '</td>'
+        + '<td>' + (stBadge ? '<span class="badge ' + stBadge + '">' + esc(st) + '</span>' : esc(st)) + '</td>'
+        + '<td>' + esc(fmtDur(r.duration_ms)) + '</td>'
+        + '<td>' + esc(r.remote_addr || '-') + '</td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('logsContent').innerHTML = html;
+  }
+  loadLogs();
+</script>
+{% endblock %}

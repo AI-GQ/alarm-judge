@@ -1,0 +1,35 @@
+syntax = "proto3";
+package iocsearch.v1;
+
+service IocSearchService {
+  rpc Search(SearchRequest) returns (SearchResponse);
+}
+
+message SearchRequest {
+  repeated string resources = 1;
+}
+
+message SearchResponse {
+  repeated IocRecord records = 1;
+}
+
+message IocRecord {
+  string resource = 1;
+  string indicator_type = 2;
+  bool is_malicious = 3;
+  string confidence_level = 4;
+  string severity = 5;
+  repeated string judgments = 6;
+  repeated TagClass tags_classes = 7;
+  Categories categories = 8;
+}
+
+message TagClass {
+  repeated string tags = 1;
+  string tags_type = 2;
+}
+
+message Categories {
+  string first_cats = 1;
+  string second_cats = 2;
+}

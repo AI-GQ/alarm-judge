@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# 数据库
+web/app.db
+
+# Node.js
+node_modules/
+
+# IDE
+.idea/
+.DS_Store
+
+# Claude Code
+.claude/
+
+# 日志与临时文件
+*.log
+web/conversation-*.txt

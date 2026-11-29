@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% block title %}Agent Compose{% endblock %}
+{% block content %}
+<div class="page-title">Agent Compose</div>
+
+{% if error %}
+<div class="flash">{{ error }}</div>
+{% endif %}
+
+{% for project in projects %}
+<div class="card">
+  <h2>
+    {{ project.name }}
+    <span class="muted">（{{ project.project_id }}）</span>
+  </h2>
+  <p class="muted" style="margin-bottom: 14px;">
+    Agent 数量：{{ project.agent_count }} ·
+    Scheduler：{{ project.scheduler_count }}
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>Provider</th>
+        <th>Model</th>
+        <th>Driver</th>
+        <th>启用</th>
+        <th>调度</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in project.agents %}
+      <tr>
+        <td>{{ a.agentName }}</td>
+        <td>{{ a.provider }}</td>
+        <td>{{ a.resolvedModel or a.model or '-' }}</td>
+        <td>{{ a.driver }}</td>
+        <td>{% if a.enabled %}<span class="badge status-success">是</span>{% else %}<span class="badge status-failed">否</span>{% endif %}</td>
+        <td>{% if a.schedulerEnabled %}<span class="badge status-success">是</span>{% else %}<span class="badge status-partial">否</span>{% endif %}</td>
+        <td>{% if a.schedulerEnabled %}<a class="link" href="javascript:void(0)" onclick="showSchedulerRuns('{{ project.project_id }}', '{{ a.agentName }}')">查看任务</a>{% else %}<a class="link" href="javascript:void(0)" onclick="showRuns('{{ project.project_id }}', '{{ a.agentName }}')">查看会话</a>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="empty">无 agent</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">暂无项目</div>
+{% endfor %}
+
+<div id="runsModal" class="raw-modal" style="display:none;">
+  <div class="raw-modal-backdrop" onclick="closeRuns()"></div>
+  <div class="raw-modal-box">
+    <div class="raw-modal-header">
+      <span id="runsModalTitle">会话列表</span>
+      <button type="button" onclick="closeRuns()" style="padding:6px 14px; border:none; border-radius:6px; background:#334155; color:#e2e8f0; font-size:13px; cursor:pointer;">关闭</button>
+    </div>
+    <div style="padding:12px 20px; border-bottom:1px solid #e2e8f0;">
+      <input type="text" id="runSearch" placeholder="按会话 ID 模糊查询" oninput="filterRuns()" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:320px;">
+    </div>
+    <div id="runsContent" style="padding:16px 20px; overflow:auto; color:#0f172a; flex:1;"></div>
+  </div>
+</div>
+
+<style>
+  .raw-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+  .raw-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+  .raw-modal-box { position: relative; background: #fff; border-radius: 12px; width: 82%; max-width: 1000px; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .raw-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 15px; font-weight: 600; }
+</style>
+
+<script>
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function statusLabel(s) {
+    if (!s) return '-';
+    var m = {
+      'RUN_STATUS_SUCCEEDED': '成功', 'RUN_STATUS_FAILED': '失败',
+      'RUN_STATUS_RUNNING': '运行中', 'RUN_STATUS_PENDING': '等待中',
+      'RUN_STATUS_CANCELED': '已取消', 'RUN_STATUS_SKIPPED': '已跳过',
+      'succeeded': '成功', 'failed': '失败', 'running': '运行中',
+    };
+    return m[s] || s;
+  }
+  function sourceLabel(s) {
+    if (!s) return '-';
+    var m = {
+      'RUN_SOURCE_MANUAL': '手动', 'RUN_SOURCE_SCHEDULER': '调度',
+      'manual': '手动', 'scheduler': '调度',
+    };
+    return m[s] || s;
+  }
+  function fmtTime(s) {
+    if (!s) return '-';
+    try { return new Date(s).toLocaleString('zh-CN', { hour12: false }); } catch (e) { return s; }
+  }
+  function fmtDuration(ms) {
+    if (ms == null) return '-';
+    if (ms < 1000) return ms + 'ms';
+    return (ms / 1000).toFixed(1) + 's';
+  }
+  var currentProjectId = '';
+  var currentAgentName = '';
+  var allRuns = [];
+  async function showRuns(projectId, agentName) {
+    currentProjectId = projectId;
+    currentAgentName = agentName;
+    document.getElementById('runsModalTitle').textContent = '会话列表 - ' + agentName;
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    document.getElementById('runsModal').style.display = 'flex';
+    try {
+      var resp = await fetch('/agents/runs?project_id=' + encodeURIComponent(projectId) + '&agent_name=' + encodeURIComponent(agentName));
+      var data = await resp.json();
+      if (data.ok) {
+        allRuns = data.runs || [];
+        var searchBox = document.getElementById('runSearch');
+        if (searchBox) searchBox.value = '';
+        renderRuns(allRuns);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function closeRuns() {
+    document.getElementById('runsModal').style.display = 'none';
+  }
+  function filterRuns() {
+    var kw = (document.getElementById('runSearch').value || '').toLowerCase().trim();
+    if (!kw) {
+      renderRuns(allRuns);
+      return;
+    }
+    var filtered = allRuns.filter(function (r) {
+      var rid = (r.runId || '') + ' ' + (r.runShortId || '');
+      return rid.toLowerCase().indexOf(kw) !== -1;
+    });
+    if (!filtered.length) {
+      document.getElementById('runsContent').innerHTML = '<div class="empty">无匹配会话</div>';
+      return;
+    }
+    renderRuns(filtered);
+  }
+  function renderRuns(runs) {
+    if (!runs || !runs.length) {
+      document.getElementById('runsContent').innerHTML = '<div class="empty">暂无会话</div>';
+      return;
+    }
+    var html = '<table><thead><tr><th>会话ID</th><th>状态</th><th>来源</th><th>开始时间</th><th>耗时</th><th>操作</th></tr></thead><tbody>';
+    runs.forEach(function (r) {
+      var st = statusLabel(r.status);
+      var badge = '';
+      if (st === '成功') badge = 'status-success';
+      else if (st === '失败') badge = 'status-failed';
+      else if (st === '运行中') badge = 'status-partial';
+      var rid = r.runId || '';
+      html += '<tr>'
+        + '<td>' + esc(r.runShortId || r.runId || '-') + '</td>'
+        + '<td>' + (badge ? '<span class="badge ' + badge + '">' + esc(st) + '</span>' : esc(st)) + '</td>'
+        + '<td>' + esc(sourceLabel(r.source)) + '</td>'
+        + '<td>' + esc(fmtTime(r.startedAt)) + '</td>'
+        + '<td>' + esc(fmtDuration(r.durationMs)) + '</td>'
+        + '<td><a class="link" href="javascript:void(0)" onclick="showRunDetail(\'' + esc(rid) + '\')">详情</a></td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('runsContent').innerHTML = html;
+  }
+  async function showRunDetail(runId) {
+    document.getElementById('runsModalTitle').textContent = '会话详情 - ' + currentAgentName;
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    try {
+      var resp = await fetch('/agents/run?run_id=' + encodeURIComponent(runId) + '&project_id=' + encodeURIComponent(currentProjectId));
+      var data = await resp.json();
+      if (data.ok) {
+        renderRunDetail(data.run);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderRunDetail(run) {
+    var summary = run.summary || {};
+    var html = '';
+    html += '<div style="margin-bottom:14px;">';
+    html += '<button type="button" onclick="showRuns(currentProjectId, currentAgentName)" style="padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">← 返回列表</button>';
+    html += '</div>';
+    html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">基本信息</div>';
+    html += '<div style="font-size:13px; line-height:1.9;">';
+    html += '会话ID：' + esc(run.runId || summary.runId || '-') + '<br>';
+    html += '状态：' + esc(statusLabel(summary.status)) + '<br>';
+    html += '来源：' + esc(sourceLabel(summary.source)) + '<br>';
+    html += '开始时间：' + esc(fmtTime(summary.startedAt)) + '<br>';
+    html += '耗时：' + esc(fmtDuration(summary.durationMs));
+    html += '</div></div>';
+    if (run.prompt) {
+      html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">输入 Prompt</div>';
+      html += '<pre style="background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:400px; overflow:auto; margin:0;">' + esc(run.prompt) + '</pre>';
+      html += '</div>';
+    }
+    if (run.output) {
+      html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">输出 Output</div>';
+      html += '<pre style="background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:500px; overflow:auto; margin:0;">' + esc(run.output) + '</pre>';
+      html += '</div>';
+    }
+    if (run.errorStack || summary.error) {
+      html += '<div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:14px 16px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#b91c1c; margin-bottom:8px;">错误</div>';
+      html += '<pre style="font-size:12px; white-space:pre-wrap; word-break:break-all; margin:0; color:#b91c1c;">' + esc(run.errorStack || summary.error) + '</pre>';
+      html += '</div>';
+    }
+    document.getElementById('runsContent').innerHTML = html;
+  }
+  function schedulerStatusLabel(s) {
+    if (!s) return '-';
+    var m = {
+      'SCHEDULER_RUN_STATUS_SUCCEEDED': '成功',
+      'SCHEDULER_RUN_STATUS_FAILED': '失败',
+      'SCHEDULER_RUN_STATUS_RUNNING': '运行中',
+      'SCHEDULER_RUN_STATUS_CANCELED': '已取消',
+      'SCHEDULER_RUN_STATUS_SKIPPED': '已跳过',
+      'SCHEDULER_RUN_STATUS_UNSPECIFIED': '-',
+    };
+    return m[s] || s;
+  }
+  function prettyJson(s) {
+    try { return JSON.stringify(JSON.parse(s), null, 2); } catch (e) { return s; }
+  }
+  async function showSchedulerRuns(projectId, agentName) {
+    currentProjectId = projectId;
+    currentAgentName = agentName;
+    document.getElementById('runsModalTitle').textContent = '任务列表 - ' + agentName;
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    document.getElementById('runsModal').style.display = 'flex';
+    try {
+      var resp = await fetch('/agents/scheduler-runs?project_id=' + encodeURIComponent(projectId) + '&agent_name=' + encodeURIComponent(agentName));
+      var data = await resp.json();
+      if (data.ok) {
+        renderSchedulerRuns(data.runs);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderSchedulerRuns(runs) {
+    if (!runs || !runs.length) {
+      document.getElementById('runsContent').innerHTML = '<div class="empty">暂无任务</div>';
+      return;
+    }
+    var html = '<table><thead><tr><th>任务ID</th><th>触发器</th><th>状态</th><th>开始时间</th><th>耗时</th><th>操作</th></tr></thead><tbody>';
+    runs.forEach(function (r) {
+      var st = schedulerStatusLabel(r.status);
+      var badge = '';
+      if (st === '成功') badge = 'status-success';
+      else if (st === '失败') badge = 'status-failed';
+      else if (st === '运行中') badge = 'status-partial';
+      var rid = r.runId || '';
+      html += '<tr>'
+        + '<td style="font-family:monospace; font-size:12px;">' + esc((rid).slice(0, 12)) + '</td>'
+        + '<td>' + esc(r.triggerId || r.triggerName || '-') + '</td>'
+        + '<td>' + (badge ? '<span class="badge ' + badge + '">' + esc(st) + '</span>' : esc(st)) + '</td>'
+        + '<td>' + esc(fmtTime(r.startedAt)) + '</td>'
+        + '<td>' + esc(fmtDuration(r.durationMs)) + '</td>'
+        + '<td><a class="link" href="javascript:void(0)" onclick="showSchedulerRunDetail(\'' + esc(rid) + '\')">详情</a></td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('runsContent').innerHTML = html;
+  }
+  async function showSchedulerRunDetail(runId) {
+    document.getElementById('runsModalTitle').textContent = '任务详情 - ' + currentAgentName;
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    try {
+      var resp = await fetch('/agents/scheduler-run?run_id=' + encodeURIComponent(runId) + '&project_id=' + encodeURIComponent(currentProjectId));
+      var data = await resp.json();
+      if (data.ok) {
+        renderSchedulerRunDetail(data.run);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderSchedulerRunDetail(run) {
+    var html = '';
+    html += '<div style="margin-bottom:14px;">';
+    html += '<button type="button" onclick="showSchedulerRuns(currentProjectId, currentAgentName)" style="padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">← 返回列表</button>';
+    html += '</div>';
+    html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">基本信息</div>';
+    html += '<div style="font-size:13px; line-height:1.9;">';
+    html += '任务ID：' + esc(run.runId || '-') + '<br>';
+    html += '状态：' + esc(schedulerStatusLabel(run.status)) + '<br>';
+    html += '触发器：' + esc(run.triggerId || '-') + '<br>';
+    html += '事件源：' + esc(run.triggerSource || '-') + '<br>';
+    html += '开始时间：' + esc(fmtTime(run.startedAt)) + '<br>';
+    html += '耗时：' + esc(fmtDuration(run.durationMs));
+    html += '</div></div>';
+    if (run.resultJson) {
+      html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">事件结果 resultJson</div>';
+      html += '<pre style="background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:400px; overflow:auto; margin:0;">' + esc(prettyJson(run.resultJson)) + '</pre>';
+      html += '</div>';
+    }
+    if (run.payloadJson) {
+      html += '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:14px 16px; margin-bottom:12px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">输入 payloadJson</div>';
+      html += '<pre style="background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:400px; overflow:auto; margin:0;">' + esc(prettyJson(run.payloadJson)) + '</pre>';
+      html += '</div>';
+    }
+    if (run.error) {
+      html += '<div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:14px 16px;">';
+      html += '<div style="font-size:13px; font-weight:600; color:#b91c1c; margin-bottom:8px;">错误</div>';
+      html += '<pre style="font-size:12px; white-space:pre-wrap; word-break:break-all; margin:0; color:#b91c1c;">' + esc(run.error) + '</pre>';
+      html += '</div>';
+    }
+    document.getElementById('runsContent').innerHTML = html;
+  }
+</script>
+{% endblock %}

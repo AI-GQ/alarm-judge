@@ -1,0 +1,47 @@
+{
+  "decode": {
+    "max_rounds": 50,
+    "min_decoded_len": 2,
+    "enabled_encodings": [
+      "base64",
+      "base32",
+      "hex",
+      "unicode",
+      "url",
+      "utf8_overlong",
+      "java_ascii",
+      "php_point_concat",
+      "php_oct"
+    ]
+  },
+  "similarity": {
+    "exact_fields": [
+      { "field": "rule_id", "weight": 1.0, "note": "规则ID，命中即相同攻击规则" },
+      { "field": "threat_name", "weight": 1.0, "note": "威胁名称" },
+      { "field": "status_code", "weight": 0.8, "note": "响应状态码" },
+      { "field": "result", "weight": 0.8, "note": "攻击结果" },
+      { "field": "attacker", "weight": 0.8, "note": "攻击者IP" },
+      { "field": "protocol", "weight": 0.6, "note": "协议" }
+    ],
+    "text_fields": [
+      { "field": "req_body", "weight": 1.0, "note": "请求体，最核心" },
+      { "field": "payload", "weight": 1.0, "note": "攻击载荷，最核心" },
+      { "field": "uri", "weight": 0.9, "note": "统一资源标识符" },
+      { "field": "rsp_body", "weight": 0.5, "note": "响应体" }
+    ],
+    "thresholds": {
+      "similar": 0.65,
+      "exact_weight": 0.6,
+      "text_weight": 0.4,
+      "jaccard": 0.6,
+      "simhash_hamming": 4,
+      "n_gram": 3
+    },
+    "normalization": {
+      "lowercase": true,
+      "collapse_whitespace": true,
+      "digits_to_placeholder": true,
+      "strip_random_params": ["token", "session", "sessionid", "timestamp", "nonce", "sign", "id"]
+    }
+  }
+}
