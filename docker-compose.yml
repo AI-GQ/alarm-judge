@@ -1,0 +1,72 @@
+services:
+  web:
+      image: web:latest
+      container_name: web
+      restart: always
+      environment:
+        AGENT_COMPOSE_URL: ${AGENT_COMPOSE_RUNTIME_BASE_URL:-http://agent-compose:7410}
+        OCTOBUS_ADMIN_TOKEN: ${OCTOBUS_BOOTSTRAP_ADMIN_TOKEN}
+        OCTOBUS_URL: ${OCTOBUS_URL:-http://octobus:9000}
+        EMBEDDING_API_KEY: ${EMBEDDING_API_KEY}
+        EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL}
+        TZ: Asia/Shanghai
+        WEBHOOK_TOKEN: ${WEBHOOK_TOKEN}
+      volumes:
+        - ./web:/web
+      working_dir: /web
+      ports:
+        - 0.0.0.0:8000:8000
+      command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  octobus:
+      image: ghcr.io/chaitin/octobus:latest
+      container_name: octobus
+      restart: always
+      environment:
+        OCTOBUS_BOOTSTRAP_ADMIN_TOKEN: ${OCTOBUS_BOOTSTRAP_ADMIN_TOKEN}
+      volumes:
+        - ./octobus-data:/var/lib/octobus
+        - ./octobus-service:/data/service
+
+  agent-compose:
+    image: ${AGENT_COMPOSE_IMAGE:-chaitin/agent-compose:latest}
+    container_name: agent-compose
+    restart: always
+    environment:
+      AGENT_COMPOSE_RUNTIME_BASE_URL: ${AGENT_COMPOSE_RUNTIME_BASE_URL:-http://agent-compose:7410}
+      SANDBOX_INIT_SOCKET_DIR: ${SANDBOX_INIT_SOCKET_DIR:-/data/run/agent-compose}
+      CAP_GRPC_LISTEN: 0.0.0.0:7411
+      CAP_GRPC_TARGET: agent-compose:7411
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+      - ${AGENT_COMPOSE_DATA_DIR:-./data}:/data
+      - ./.env:/data/work/.env:ro
+    working_dir: /data/work
+    ports:
+      - 127.0.0.1:7410:7410
+
+  # fetch agent-compose-guest docker image only
+  fetch-guest-image:
+    image: ${DEFAULT_IMAGE:-chaitin/agent-compose-guest:latest}
+    command: ["true"]
+    restart: "no"
+
+  agent-compose-ui:
+    image: ${AGENT_COMPOSE_FRONTEND_IMAGE:-chaitin/agent-compose-ui:latest}
+    container_name: agent-compose-ui
+    profiles:
+      - with-ui
+    restart: always
+    depends_on:
+      - agent-compose
+    env_file:
+      - ./.env
+    volumes:
+      - ${AGENT_COMPOSE_UI_DATA_DIR:-./data/agent-compose-ui}:/data
+      - ${AGENT_COMPOSE_DATA_DIR:-./data}/sandboxes:/data/sandboxes:ro
+    environment:
+      JUPYTER_PROXY_BASE: ${JUPYTER_PROXY_BASE:-/jupyter}
+      NGINX_JUPYTER_PROXY_BASE: ${JUPYTER_PROXY_BASE:-/jupyter}
+    ports:
+      - "${AGENT_COMPOSE_HTTP_PORT:-80}:8000/tcp"

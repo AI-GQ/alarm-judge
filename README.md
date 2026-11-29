@@ -1,72 +1,8 @@
 # alarm-judge — 安全告警研判降噪 Agent 系统
 
-基于 [agent-compose](https://github.com/chaitin/agent-compose) + [OctoBus](https://github.com/chaitin/octobus) 构建的安全告警研判降噪系统，对海量安全告警做自动研判、相似度聚合归并、事件归纳，把重复、误报告警压降到少量可操作的安全事件，降低安全运营人员的告警处理量。
-
-## 架构
-
-```
-                         ┌────────────────────────────────────────────┐
-                         │              web 管理服务 (FastAPI)          │
-                         │  导入告警 · 研判 · 聚合 · 事件 · 审计        │
-                         └───────┬──────────────┬────────────┬─────────┘
-                                 │ Connect RPC  │ webhook    │ embedding
-                                 ▼              ▼            ▼
-                    ┌─────────────────┐   ┌──────────┐  ┌──────────────┐
-                    │  agent-compose   │   │ event bus │  │ 通义千问 embedding│
-                    │  judge / event   │   │ (scheduler)│  │ (向量化)      │
-                    └────────┬────────┘   └──────────┘  └──────────────┘
-                             │ 能力调用 (MCP / gRPC)
-                             ▼
-                    ┌─────────────────┐
-                    │     OctoBus      │
-                    │  ioc-search 情报 │
-                    └─────────────────┘
-```
-
-- **agent-compose**：AI Agent 编排控制面，承载 `judge`（告警研判）和 `event`（事件归纳）两个 agent
-- **OctoBus**：本地能力网关，提供 `ioc-search` 威胁情报查询能力，研判时按 IOC 查询情报佐证
-- **web 服务**：FastAPI + Jinja2 + SQLite，提供告警导入、研判触发、聚合策略、事件展示、审计等管理界面
-- **embedding**：阿里云通义千问文本向量，用于相似告警的文本字段相似度计算
-
-## 核心功能
-
-### 1. 告警研判（judge agent）
-
-对单条告警调用 `judge` agent 做真实性判定与降噪，输出结构化结论：
-
-- `alert_conclusion`：有效 / 无效 / 暂不确定（告警真假）
-- `behavioral_result`：成功 / 失败 / 暂不确定（攻击是否命中）
-- `detailed_analysis` / `analysis` / `advice`
-
-支持 Web 攻击、网络攻击(IDS)、IOC 三类告警，含 payload 绕过编码还原（base64/url/unicode/hex 等）。
-
-### 2. 相似度聚合归并
-
-- **结构化字段精确匹配** + **文本字段向量相似度**的严格 AND 判定
-- **星状归组**：新告警只与组长比较，命中归入该组，否则自建新组
-- **分阶段研判**：先研判组长，组员复用组长结论（防歧义），减少重复研判
-
-### 3. 事件归纳（event agent）
-
-相似组内告警全部研判完成后，通过 webhook 触发 `event` agent，把一组相似告警归纳为一个安全事件，输出事件标题、级别、总结、处置建议。
-
-### 4. 有效事件筛选
-
-在归并告警中剔除「研判结论=无效」和「研判结论=有效且攻击结果=失败」的组，剩余为**有效事件**，配合漏斗图展示降噪效果：
-
-```
-原始告警 ──[聚合降噪]──▶ 归并告警 ──[有效事件筛选]──▶ 有效事件
-```
-
-### 5. 管理界面
-
-- 告警导入（JSON 文件）、批量研判、单条流式研判
-- 聚合策略管理（字段、阈值、启停）
-- 任务详情：告警列表 / 归并告警 / 事件 三个视图
-- Agent 管理：项目与 agent 列表，区分「会话」（judge）与「任务」（event scheduler run）
+基于 [agent-compose](https://github.com/chaitin/agent-compose) + [OctoBus](https://github.com/chaitin/octobus) 构建的安全告警研判降噪系统，对安全告警做自动研判、相似度聚合、事件总结，把重复、误报告警压降到少量可操作的安全事件，降低安全运营人员的告警处理量。
 
 ## 目录结构
-
 ```
 alarm-judge/
 ├── alarm-judge-agent/          # agent-compose 项目
@@ -74,8 +10,8 @@ alarm-judge/
 │   ├── SKILL.md                # 告警研判 skill（研判规则与实质经验）
 │   ├── config.json             # 阈值与规则配置
 │   └── scripts/                # decode.py / similarity.py 等工具
-├── ioc-search/                 # OctoBus 能力包（IOC 情报查询）
-├── octobus/                    # OctoBus 对接脚本
+├── octobus/                    # OctoBus 对接
+│   └── ioc-search/             # OctoBus 能力包（IOC 情报查询）
 └── web/                        # FastAPI 管理服务
     ├── main.py                 # 入口
     ├── judge.py                # 研判调用与结果解析
@@ -87,54 +23,84 @@ alarm-judge/
     └── templates/              # Jinja2 页面
 ```
 
+## 技术分层图
+![技术分层图](docs/架构.png)
+- **Web服务层**：基于FastAPI框架实现的核心业务，提供告警研判、相似度聚合、有效事件归纳、智能体审计以及能力网关审计等业务功能
+- **Agent编排层**：即Agent Compose，实现了告警研判智能体和事件智能体，同时内置智能体运行的沙盒、智能体运行的调度器以及webhook接收等能力
+- **能力网关层**：即OctoBus，实现了告警工具集，工具集内实现威胁情报查询的能力，利用开源情报查询API查询情报信息，对外通过GRPC/MCP提供调用方法
+- **数据层**：数据存储，本地存储业务日志，数据库使用SQLite，Web服务层和Agent Compose都使用自己的SQLite存储各自业务数据
+- **模型服务层**：开源模型对接，使用嵌入模型计算告警文本向量，使用LLM进行研判和总结
+
+## 核心功能
+
+### 1. 核心业务时序图
+![业务时序图](docs/时序图.png)
+- 用户批量提交告警
+- 按照提交任务的维度，告警入库
+- 根据聚合字段配置，请求嵌入模型，对文本字段计算向量
+- 通过RPC方式请求研判智能体进行告警，研判过程中会请求能力网关进行IOC查询
+- 告警进行相似度聚合（星状聚合）
+- 经研判有效的相似告警，通过Webhook事件触发事件智能体进行总结归纳，形成有效事件
+
+### 2. 重点功能说明
+#### 2.1 告警降噪
+```
+原始告警 ──[相似度聚合]──▶ 归并告警 ──[有效事件筛选总结]──▶ 有效事件
+```
+
+#### 2.2 告警研判智能体
+
+对单条告警真实性判定，输出结构化结论：
+
+- `alert_conclusion`：有效 / 无效 / 暂不确定（告警真假）
+- `behavioral_result`：成功 / 失败 / 暂不确定（攻击是否命中）
+- `detailed_analysis`：详细分析思路
+- `analysis`：告警总结
+- `advice`：处置建议
+
+提供多种告警字段解码工具，针对WEB攻击、网络攻击、IOC设计不同的分析方法。
+
+
+#### 2.3 相似度聚合
+
+- 支持灵活配置不同类型告警的相似度字段和阈值
+- 避免歧义，相似告警复用研判结论和攻击结果
+
+#### 2.4 有效事件筛选
+
+在归并告警中剔除「研判结论=无效」和「研判结论=有效且攻击结果=失败」的组，剩余为**有效事件**
+
 ## 部署
+### 部署图
+![部署架构图](docs/部署架构.png)
 
-### 前置
+通过Docker compose将服务进行集中部署，部署位置：```/opt/agent-compose```
 
-- agent-compose（daemon 模式）+ OctoBus 已部署，`judge`/`event` agent 通过 `agent-compose up` 应用
-- 注册 webhook source（事件归纳触发通道）：
-
-```bash
-curl -X PUT http://<agent-compose-host>:7410/api/webhook-sources/alarm-event \
-  -H "Content-Type: application/json" \
-  -d '{"name":"alarm-event","topic_prefix":"webhook.alarm.","token":"<自定义随机 token>"}'
-```
-
-### web 服务
-
-```bash
-cd web
-pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-或通过 Docker Compose 与 agent-compose、OctoBus 一起启动。
 
 ### 环境变量
 
-| 变量 | 说明 | 默认 |
-|---|---|---|
-| `SECRET_KEY` | session 密钥 | dev-only-insecure-secret-key |
-| `AGENT_COMPOSE_URL` | agent-compose 地址 | http://agent-compose:7410 |
-| `JUDGE_PROJECT_ID` | judge agent 所在 project id | — |
+| 变量 | 说明                                 | 默认 |
+|---|------------------------------------|---|
+| `AGENT_COMPOSE_URL` | agent-compose 地址                   | http://agent-compose:7410 |
+| `OCTOBUS_URL` | OctoBus 地址                         | http://octobus:9000 |
 | `WEBHOOK_TOKEN` | webhook 推送鉴权 token（与注册 source 时一致） | — |
-| `EMBEDDING_API_KEY` | 通义千问 embedding API key | — |
-| `EMBEDDING_BASE_URL` | embedding 服务地址 | — |
-| `EMBEDDING_MODEL` | embedding 模型 | qwen3.7-text-embedding |
-| `EMBEDDING_DIMENSIONS` | 向量维度 | 1024 |
+| `EMBEDDING_API_KEY` | embedding API key             | — |
+| `EMBEDDING_BASE_URL` | embedding 服务地址                     | — |
 
-## 使用流程
+### 端口开放策略
+| 端口   | 协议   | 开放策略    |
+|------|------|---------|
+| 8000 | HTTP | 0.0.0.0 |
+| 22   | SSH  | 0.0.0.0 |
 
-1. 登录 web 界面（默认账号 `admin` / `admin123`）
-2. 「任务」页导入告警 JSON 文件，勾选「研判」
-3. 后台串行执行：算向量 → 相似度归组 → 分阶段研判 → 事件归纳
-4. 任务详情页查看：告警列表、归并告警（漏斗图 + 有效事件筛选）、事件
+### 访问信息
+Web访问：http://121.41.231.104:8000/
 
-## 实质经验
+后台访问：ssh root@121.41.231.104
 
-区别于公开标准、来自真实安全运营场景的定制规则，是本系统的核心价值：
+## 关键设计
 
-### 告警研判的「三级优先级」规则
+### 告警研判的优先级规则
 
 按 `WAF 拦截 → 白名单 → 黑名单 → 暂不确定` 的顺序判定：
 
@@ -143,26 +109,35 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 - **黑名单**：存在明确威胁指标（恶意 IP、Payload 特征、POC/EXP）→ 有效
 - 都不满足 → 暂不确定
 
-### 误报规避经验
+### 误报规避
 
 - 响应结果明显与攻击载荷无关 → 大概率是安全设备自身产生，排除
 - 业务 SQL 含 `SELECT *` 等特征但无恶意行为（无条件绕过尝试）→ 不视为攻击
-- 威胁情报查询结果只代表该 IOC 的历史行为，**不代表本次告警**，本次判定以告警 JSON 为准
 - 请求含大量无法识别的二进制数据 → 优先「暂不确定」提示人工复核
 
-### IDS 告警的方向性判断
+### 告警分类研判依据
 
-通过 payload 协议解析出的 `packet_info` 源/目的 IP 与告警 `sip`/`dip` 对比，判断 payload 是**请求包**还是**响应包**（源目 IP 相同为请求方向，相反为响应方向），避免方向误判。
+- 网络攻击类告警重点关注Payload方向性判断
+    - 如果packet_info的src与<alarm_json>的sip相等，并且packet_info的dst与<alarm_json>的dip也相等，即两者的源IP相等，目的IP也相等，则可以判定当前payload为**请求包**。需要在分析中明确标注："当前数据包为请求方向，由`<sip>:<sport>`连接`<dip>:<dport>`"。
+    - 如果packet_info的src与<alarm_json>的dip相等，并且packet_info的dst与<alarm_json>的sip相等，这种就属于两者的源IP和目的IP的值相反的情况，可以判定当前payload为**响应包**。需要在分析中明确标注："当前数据包为响应方向，由`<dip>:<dport>`回复至`<sip>:<sport>`"。
+- IOC告警重点关注IOC信息和攻击次数频率结合判断
 
 ### 相似度聚合的防歧义设计
 
 - **严格 AND**：结构化字段全部精确相等 + 文本字段向量相似度各自超阈值，缺一不可，宁可少归并也不误归并
-- **星状结构**：只与组长比较，避免链式过度聚合
-- **分阶段复用结论**：组长先研判，组员复用组长结论，同一相似组内结论一致
-
-### 有效事件的筛选口径
-
-有效事件 = 归并告警中，剔除「研判结论=无效」和「研判结论=有效但攻击结果=失败」的组——真正值得关注的事件必须是「确认为攻击」且「攻击结果非失败」。
+- **星状结构**：只与最早研判的告警比较，避免链式过度聚合
+- **复用结论**：研判结果、攻击结果复用，作为后续告警研判基础
 
 
+## 已知问题
 
+- agent-compose SQLite 写锁冲突 
+  - 现象：研判智能体返回database is locked (5) (SQLITE_BUSY)，研判 500
+  - 根因：批量研判设置的并发，多个 run 同时完成、同时写 completion，超过 SQLite 的 16s busy_timeout
+  - 解决办法：临时业务调整并发为串行
+
+- 输出格式的不确定性 
+  - 现象：prompt 里要求「严格 JSON」，但实际输出有三种形态——有的直接 `{}`、有的包 ```json 代码块、有的字符串里还带 `{}`，而且 agent
+  对复杂告警会自主调工具，把工具调用的 JSON 也混进 output。
+  - 根因：LLM返回的是完整的过程记录
+  - 解决办法：工程兼容异常格式处理，从后向前提取完整json
