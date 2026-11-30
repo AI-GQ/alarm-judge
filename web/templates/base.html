@@ -70,8 +70,8 @@
       <nav>
         <a href="/tasks" class="{{ 'active' if request.url.path.startswith('/tasks') else '' }}">任务提交</a>
         <a href="/alarms" class="{{ 'active' if request.url.path.startswith('/alarms') else '' }}">全部告警</a>
-        <a href="/agents" class="{{ 'active' if request.url.path.startswith('/agents') else '' }}">Agent Compose</a>
-        <a href="/octobus" class="{{ 'active' if request.url.path.startswith('/octobus') else '' }}">OctoBus记录</a>
+        <a href="/agents" class="{{ 'active' if request.url.path.startswith('/agents') else '' }}">Agent审计</a>
+        <a href="/octobus" class="{{ 'active' if request.url.path.startswith('/octobus') else '' }}">OctoBus审计</a>
         <a href="/aggregation" class="{{ 'active' if request.url.path.startswith('/aggregation') else '' }}">聚合策略</a>
       </nav>
     </aside>

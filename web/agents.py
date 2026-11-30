@@ -92,3 +92,39 @@ def scheduler_run_detail_endpoint(
         return JSONResponse(content={"ok": True, "run": result.get("run", {})})
     except Exception as exc:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@router.get("/agents/schedulers")
+def schedulers_endpoint(
+    request: Request,
+    project_id: str,
+    user: str = Depends(get_current_user),
+):
+    """获取项目的 scheduler 列表（含 trigger 摘要）。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.ProjectService/ListSchedulers", {}
+        )
+        schedulers = [
+            s for s in result.get("schedulers", []) if s.get("projectId") == project_id
+        ]
+        return JSONResponse(content={"ok": True, "schedulers": schedulers})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+@router.get("/agents/scheduler")
+def scheduler_detail_endpoint(
+    request: Request,
+    scheduler_id: str,
+    user: str = Depends(get_current_user),
+):
+    """获取单个 scheduler 的 trigger 详情。"""
+    try:
+        result = _call_agentcompose(
+            "agentcompose.v2.ProjectService/GetScheduler",
+            {"schedulerId": scheduler_id},
+        )
+        return JSONResponse(content={"ok": True, "scheduler": result})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Agent Compose{% endblock %}
+{% block title %}Agent审计{% endblock %}
 {% block content %}
-<div class="page-title">Agent Compose</div>
+<div class="page-title">Agent审计</div>
 
 {% if error %}
 <div class="flash">{{ error }}</div>
@@ -37,7 +37,7 @@
         <td>{{ a.resolvedModel or a.model or '-' }}</td>
         <td>{{ a.driver }}</td>
         <td>{% if a.enabled %}<span class="badge status-success">是</span>{% else %}<span class="badge status-failed">否</span>{% endif %}</td>
-        <td>{% if a.schedulerEnabled %}<span class="badge status-success">是</span>{% else %}<span class="badge status-partial">否</span>{% endif %}</td>
+        <td>{% if a.schedulerEnabled %}<span class="badge status-success">是</span> <a class="link" href="javascript:void(0)" onclick="showSchedulers('{{ project.project_id }}')">触发器</a>{% else %}<span class="badge status-partial">否</span>{% endif %}</td>
         <td>{% if a.schedulerEnabled %}<a class="link" href="javascript:void(0)" onclick="showSchedulerRuns('{{ project.project_id }}', '{{ a.agentName }}')">查看任务</a>{% else %}<a class="link" href="javascript:void(0)" onclick="showRuns('{{ project.project_id }}', '{{ a.agentName }}')">查看会话</a>{% endif %}</td>
       </tr>
       {% else %}
@@ -325,6 +325,92 @@
       html += '<div style="font-size:13px; font-weight:600; color:#b91c1c; margin-bottom:8px;">错误</div>';
       html += '<pre style="font-size:12px; white-space:pre-wrap; word-break:break-all; margin:0; color:#b91c1c;">' + esc(run.error) + '</pre>';
       html += '</div>';
+    }
+    document.getElementById('runsContent').innerHTML = html;
+  }
+  function triggerKindLabel(k) {
+    if (!k) return '-';
+    var m = {
+      'TRIGGER_KIND_CRON': 'cron',
+      'TRIGGER_KIND_INTERVAL': 'interval',
+      'TRIGGER_KIND_TIMEOUT': 'timeout',
+      'TRIGGER_KIND_EVENT': 'event',
+      'cron': 'cron', 'interval': 'interval', 'timeout': 'timeout', 'event': 'event',
+    };
+    return m[k] || k;
+  }
+  async function showSchedulers(projectId) {
+    currentProjectId = projectId;
+    document.getElementById('runsModalTitle').textContent = 'Scheduler 列表';
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    document.getElementById('runsModal').style.display = 'flex';
+    try {
+      var resp = await fetch('/agents/schedulers?project_id=' + encodeURIComponent(projectId));
+      var data = await resp.json();
+      if (data.ok) {
+        renderSchedulers(data.schedulers);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderSchedulers(schedulers) {
+    if (!schedulers || !schedulers.length) {
+      document.getElementById('runsContent').innerHTML = '<div class="empty">暂无 scheduler</div>';
+      return;
+    }
+    var html = '<table><thead><tr><th>Agent</th><th>Scheduler</th><th>触发器</th><th>run 数</th><th>启用</th><th>最近运行</th><th>操作</th></tr></thead><tbody>';
+    schedulers.forEach(function (s) {
+      html += '<tr>'
+        + '<td>' + esc(s.agentName || '-') + '</td>'
+        + '<td style="font-family:monospace; font-size:12px;">' + esc((s.schedulerId || '-').slice(0, 12)) + '</td>'
+        + '<td>' + (s.triggerCount || 0) + '</td>'
+        + '<td>' + (s.runCount || 0) + '</td>'
+        + '<td>' + (s.enabled ? '<span class="badge status-success">是</span>' : '<span class="badge status-partial">否</span>') + '</td>'
+        + '<td>' + esc(fmtTime(s.latestRunAt)) + '</td>'
+        + '<td><a class="link" href="javascript:void(0)" onclick="showSchedulerDetail(\'' + esc(s.schedulerId) + '\')">触发器详情</a></td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('runsContent').innerHTML = html;
+  }
+  async function showSchedulerDetail(schedulerId) {
+    document.getElementById('runsModalTitle').textContent = 'Scheduler 触发器详情';
+    document.getElementById('runsContent').innerHTML = '<div class="muted">加载中...</div>';
+    try {
+      var resp = await fetch('/agents/scheduler?scheduler_id=' + encodeURIComponent(schedulerId));
+      var data = await resp.json();
+      if (data.ok) {
+        renderSchedulerDetail(data.scheduler);
+      } else {
+        document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('runsContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
+  function renderSchedulerDetail(scheduler) {
+    var html = '';
+    html += '<div style="margin-bottom:14px;">';
+    html += '<button type="button" onclick="showSchedulers(currentProjectId)" style="padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">← 返回列表</button>';
+    html += '</div>';
+    var triggers = (scheduler && scheduler.triggers) || [];
+    if (!triggers.length) {
+      html += '<div class="empty">暂无触发器</div>';
+    } else {
+      html += '<table><thead><tr><th>触发器</th><th>类型</th><th>启用</th><th>上一次执行</th></tr></thead><tbody>';
+      triggers.forEach(function (t) {
+        var spec = t.spec || {};
+        html += '<tr>'
+          + '<td>' + esc(t.triggerId || spec.name || '-') + '</td>'
+          + '<td>' + esc(triggerKindLabel(spec.kind)) + '</td>'
+          + '<td>' + (t.enabled ? '<span class="badge status-success">是</span>' : '<span class="badge status-partial">否</span>') + '</td>'
+          + '<td>' + esc(fmtTime(t.lastFiredAt)) + '</td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
     }
     document.getElementById('runsContent').innerHTML = html;
   }

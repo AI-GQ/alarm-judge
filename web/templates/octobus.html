@@ -1,26 +1,54 @@
 {% extends "base.html" %}
-{% block title %}OctoBus记录 - Alarm Judge{% endblock %}
+{% block title %}OctoBus审计 - Alarm Judge{% endblock %}
 {% block content %}
-<div class="page-title">OctoBus记录</div>
+<div class="page-title">OctoBus审计</div>
 
-<div class="card">
-  <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-    <input type="text" id="fCapset" placeholder="capset（如 alarm-tool）"
-           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
-    <input type="text" id="fInstance" placeholder="instance（如 ioc-search）"
-           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
-    <input type="text" id="fService" placeholder="service"
-           style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:180px;">
-    <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">查 询</button>
-    <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">刷 新</button>
+<div style="display:flex; gap:10px; margin-bottom:16px;">
+  <button type="button" id="tabBtnLogs" onclick="switchTab('tab-logs', this)" class="tab-btn active">日志</button>
+  <button type="button" id="tabBtnLinks" onclick="switchTab('tab-links', this)" class="tab-btn">配置</button>
+</div>
+
+<div id="tab-logs">
+  <div class="card">
+    <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+      <input type="text" id="fCapset" placeholder="capset（如 alarm-tool）"
+             style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
+      <input type="text" id="fInstance" placeholder="instance（如 ioc-search）"
+             style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
+      <input type="text" id="fService" placeholder="service"
+             style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:180px;">
+      <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">查 询</button>
+      <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">刷 新</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div id="logsContent"><div class="muted">加载中...</div></div>
   </div>
 </div>
 
-<div class="card">
-  <div id="logsContent"><div class="muted">加载中...</div></div>
+<div id="tab-links" class="card" style="display:none;">
+  <h2>三层链路（service → instance → capset → method）</h2>
+  <div id="linksContent"><div class="muted">加载中...</div></div>
 </div>
 
+<style>
+  .tab-btn {
+    padding: 9px 20px; border: 1px solid #cbd5e1; border-radius: 8px;
+    background: #fff; color: #334155; font-size: 14px; cursor: pointer;
+  }
+  .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+</style>
+
 <script>
+  function switchTab(id, btn) {
+    ['tab-logs', 'tab-links'].forEach(function (tid) {
+      document.getElementById(tid).style.display = 'none';
+    });
+    document.getElementById(id).style.display = 'block';
+    document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
@@ -82,6 +110,86 @@
     html += '</tbody></table>';
     document.getElementById('logsContent').innerHTML = html;
   }
+  function getField(obj) {
+    for (var i = 1; i < arguments.length; i++) {
+      var k = arguments[i];
+      if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== '') return obj[k];
+    }
+    return '-';
+  }
+  function renderLinks(data) {
+    var html = '';
+
+    html += '<div style="margin-bottom:18px;">';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">① Service（能力包）</div>';
+    var services = data.services || [];
+    if (!services.length) {
+      html += '<div class="muted">无 service</div>';
+    } else {
+      html += '<table><thead><tr><th>ID</th><th>名称</th></tr></thead><tbody>';
+      services.forEach(function (s) {
+        html += '<tr><td>' + esc(getField(s, 'ID', 'id', 'ServiceID', 'service_id')) + '</td>'
+          + '<td>' + esc(getField(s, 'Name', 'name', 'DisplayName', 'displayName')) + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+
+    html += '<div style="margin-bottom:18px;">';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">② Instance（实例）</div>';
+    var instances = data.instances || [];
+    if (!instances.length) {
+      html += '<div class="muted">无 instance</div>';
+    } else {
+      html += '<table><thead><tr><th>ID</th><th>Service</th><th>状态</th></tr></thead><tbody>';
+      instances.forEach(function (it) {
+        html += '<tr><td>' + esc(getField(it, 'ID', 'id', 'InstanceID', 'instance_id')) + '</td>'
+          + '<td>' + esc(getField(it, 'ServiceID', 'service_id', 'service')) + '</td>'
+          + '<td>' + esc(getField(it, 'Status', 'status')) + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+
+    html += '<div>';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">③ Capset（能力集 + 暴露方法）</div>';
+    var capsets = data.capsets || [];
+    if (!capsets.length) {
+      html += '<div class="muted">无 capset</div>';
+    } else {
+      html += '<table><thead><tr><th>ID</th><th>名称</th><th>启用</th><th>暴露方法</th></tr></thead><tbody>';
+      capsets.forEach(function (c) {
+        var methods = c.methods || [];
+        var methodStr = methods.map(function (m) {
+          return getField(m, 'MethodFullName', 'methodFullName', 'ID', 'id');
+        }).join('<br>');
+        var enabled = c.Enabled !== undefined ? c.Enabled : c.enabled;
+        html += '<tr><td>' + esc(getField(c, 'ID', 'id')) + '</td>'
+          + '<td>' + esc(getField(c, 'Name', 'name')) + '</td>'
+          + '<td>' + (enabled ? '<span class="badge status-success">是</span>' : '<span class="badge status-partial">否</span>') + '</td>'
+          + '<td>' + (methodStr || '-') + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+
+    document.getElementById('linksContent').innerHTML = html;
+  }
+  async function loadLinks() {
+    document.getElementById('linksContent').innerHTML = '<div class="muted">加载中...</div>';
+    try {
+      var resp = await fetch('/octobus/links');
+      var data = await resp.json();
+      if (data.ok) {
+        renderLinks(data);
+      } else {
+        document.getElementById('linksContent').innerHTML = '<div class="flash">加载失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      document.getElementById('linksContent').innerHTML = '<div class="flash">加载失败：' + esc(String(e)) + '</div>';
+    }
+  }
   loadLogs();
+  loadLinks();
 </script>
 {% endblock %}

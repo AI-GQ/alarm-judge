@@ -77,3 +77,40 @@ def octobus_logs_api(
         return JSONResponse(content={"ok": True, "records": records})
     except Exception as exc:
         return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+
+
+def _octobus_get(path: str) -> dict:
+    """调 OctoBus admin API 的 GET 接口。"""
+    url = f"{OCTOBUS_URL}{path}"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {OCTOBUS_ADMIN_TOKEN}"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+@router.get("/octobus/links")
+def octobus_links_endpoint(request: Request, user: str = Depends(get_current_user)):
+    """获取三层链路：service + instance + capset + 暴露方法。"""
+    try:
+        services = _octobus_get("/admin/v1/services")
+        instances = _octobus_get("/admin/v1/instances")
+        capsets = _octobus_get("/admin/v1/capsets")
+        capset_list = capsets.get("capsets", [])
+        for c in capset_list:
+            cid = c.get("ID") or c.get("id")
+            if cid:
+                try:
+                    m = _octobus_get(f"/admin/v1/capsets/{cid}/methods")
+                    c["methods"] = m.get("methods", [])
+                except Exception:
+                    c["methods"] = []
+        return JSONResponse(content={
+            "ok": True,
+            "services": services.get("services", []),
+            "instances": instances.get("instances", []),
+            "capsets": capset_list,
+        })
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
