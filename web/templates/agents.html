@@ -400,14 +400,13 @@
     if (!triggers.length) {
       html += '<div class="empty">暂无触发器</div>';
     } else {
-      html += '<table><thead><tr><th>触发器</th><th>类型</th><th>启用</th><th>上一次执行</th></tr></thead><tbody>';
+      html += '<table><thead><tr><th>触发器</th><th>类型</th><th>启用</th></tr></thead><tbody>';
       triggers.forEach(function (t) {
         var spec = t.spec || {};
         html += '<tr>'
           + '<td>' + esc(t.triggerId || spec.name || '-') + '</td>'
           + '<td>' + esc(triggerKindLabel(spec.kind)) + '</td>'
           + '<td>' + (t.enabled ? '<span class="badge status-success">是</span>' : '<span class="badge status-partial">否</span>') + '</td>'
-          + '<td>' + esc(fmtTime(t.lastFiredAt)) + '</td>'
           + '</tr>';
       });
       html += '</tbody></table>';
