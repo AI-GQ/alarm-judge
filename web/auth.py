@@ -71,7 +71,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     return RedirectResponse(url="/tasks", status_code=status.HTTP_302_FOUND)
 
 
-@router.get("/logout")
+@router.post("/logout")
 def logout(request: Request):
     request.session.clear()
     return RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
