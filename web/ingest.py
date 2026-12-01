@@ -174,6 +174,50 @@ def list_strategies_endpoint(request: Request, user: str = Depends(get_current_u
     return JSONResponse(content={"ok": True, "strategies": database.list_ingest_strategies()})
 
 
+_VALID_TARGETS = {item["field"] for item in alarm_model}
+_VALID_TRANSFORMS = {"direct", "concat", "enum_map"}
+_VALID_SEPARATORS = {"/", "|", "-"}
+_MAX_FIELD_NAME = 100
+_MAX_ENUM_VALUE = 5000
+
+
+def _validate_strategy(mappings, sample_keys):
+    """校验范化策略数据，返回 (是否合法, 错误信息)。"""
+    if not isinstance(mappings, list):
+        return False, "mappings 必须是数组"
+    for i, m in enumerate(mappings, start=1):
+        if not isinstance(m, dict):
+            return False, f"第 {i} 条映射格式错误"
+        target = m.get("target")
+        transform = m.get("transform")
+        sources = m.get("sources", [])
+        if target and target not in _VALID_TARGETS:
+            return False, f"第 {i} 条映射的 target「{target}」不是标准字段"
+        if transform and transform not in _VALID_TRANSFORMS:
+            return False, f"第 {i} 条映射的 transform「{transform}」非法"
+        sep = m.get("separator")
+        if sep not in (None, "") and sep not in _VALID_SEPARATORS:
+            return False, f"第 {i} 条映射的 separator 只支持 / | - 三个分隔符"
+        if not isinstance(sources, list):
+            return False, f"第 {i} 条映射的 sources 必须是数组"
+        for s in sources:
+            if len(str(s)) > _MAX_FIELD_NAME:
+                return False, f"第 {i} 条映射的 sources 字段名过长"
+        values = m.get("values")
+        if values is not None:
+            if not isinstance(values, dict):
+                return False, f"第 {i} 条映射的 values 必须是对象"
+            for k, v in values.items():
+                if len(str(k)) > _MAX_ENUM_VALUE or len(str(v)) > _MAX_ENUM_VALUE:
+                    return False, f"第 {i} 条映射的 values 值过长"
+    if not isinstance(sample_keys, list):
+        return False, "sample_keys 必须是数组"
+    for k in sample_keys:
+        if len(str(k)) > _MAX_FIELD_NAME:
+            return False, "sample_keys 字段名过长"
+    return True, ""
+
+
 @router.post("/ingest/strategies")
 async def create_strategy_endpoint(request: Request, user: str = Depends(get_current_user)):
     """保存范化策略（新增）。"""
@@ -184,6 +228,9 @@ async def create_strategy_endpoint(request: Request, user: str = Depends(get_cur
     name = (data.get("name") or "").strip()
     mappings = data.get("mappings", [])
     sample_keys = data.get("sample_keys", [])
+    ok, err = _validate_strategy(mappings, sample_keys)
+    if not ok:
+        return JSONResponse(status_code=400, content={"ok": False, "error": err})
     created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     if not name:
         name = f"策略-{created_at}"
@@ -205,6 +252,9 @@ async def update_strategy_endpoint(strategy_id: int, request: Request, user: str
     name = (data.get("name") or "").strip()
     mappings = data.get("mappings", [])
     sample_keys = data.get("sample_keys", [])
+    ok, err = _validate_strategy(mappings, sample_keys)
+    if not ok:
+        return JSONResponse(status_code=400, content={"ok": False, "error": err})
     if not name:
         name = f"策略-{strategy_id}"
     try:
