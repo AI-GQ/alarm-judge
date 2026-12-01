@@ -12,6 +12,7 @@ services:
         TZ: Asia/Shanghai
         WEBHOOK_TOKEN: ${WEBHOOK_TOKEN}
         SECRET_KEY: ${SECRET_KEY}
+        ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       volumes:
         - ./web:/web
       working_dir: /web

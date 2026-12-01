@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -202,13 +203,16 @@ def init_db() -> None:
             )
             """
         )
+        admin_password = os.environ.get("ADMIN_PASSWORD")
+        if not admin_password:
+            raise RuntimeError("未配置环境变量 ADMIN_PASSWORD，请设置初始管理员密码后再启动")
         existing = conn.execute(
             "SELECT id FROM users WHERE username = ?", ("admin",)
         ).fetchone()
         if existing is None:
             conn.execute(
                 "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-                ("admin", _hash_password("admin123")),
+                ("admin", _hash_password(admin_password)),
             )
         conn.commit()
 
