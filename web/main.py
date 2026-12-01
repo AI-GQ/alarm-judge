@@ -18,7 +18,7 @@ app = FastAPI(title="Alarm Judge")
 SECRET_KEY = os.environ.get("SECRET_KEY")
 if not SECRET_KEY:
     raise RuntimeError("未配置环境变量 SECRET_KEY，请设置强随机密钥后再启动")
-app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, https_only=True)
 
 
 @app.exception_handler(HTTPException)
