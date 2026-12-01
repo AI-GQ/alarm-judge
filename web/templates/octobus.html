@@ -43,7 +43,8 @@
     btn.classList.add('active');
   }
   function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
   function fmtTs(s) {
     if (!s) return '-';
@@ -154,7 +155,7 @@
       capsets.forEach(function (c) {
         var methods = c.methods || [];
         var methodStr = methods.map(function (m) {
-          return getField(m, 'MethodFullName', 'methodFullName', 'ID', 'id');
+          return esc(getField(m, 'MethodFullName', 'methodFullName', 'ID', 'id'));
         }).join('<br>');
         var enabled = c.Enabled !== undefined ? c.Enabled : c.enabled;
         html += '<tr><td>' + esc(getField(c, 'ID', 'id')) + '</td>'
