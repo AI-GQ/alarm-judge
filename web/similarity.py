@@ -34,9 +34,15 @@ def is_similar(
         if s["field_type"] != "text" or not s.get("enabled"):
             continue
         f = s["field_name"]
+        value_a = payload_a.get(f)
+        value_b = payload_b.get(f)
+        # 两条告警该字段都为空，视为相似，不构成差异
+        if not value_a and not value_b:
+            continue
         threshold = s.get("threshold", 0.9)
         va = embeddings_a.get(f)
         vb = embeddings_b.get(f)
+        # 有值但缺向量（embedding 失败），保守判不相似
         if not va or not vb:
             return False
         if cosine_similarity(va, vb) <= threshold:

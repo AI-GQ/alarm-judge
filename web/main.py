@@ -12,6 +12,7 @@ from alarms import router as alarms_router
 from auth import router as auth_router
 from judge import router as judge_router
 from octobus import router as octobus_router
+from ingest import router as ingest_router
 
 app = FastAPI(title="Alarm Judge")
 # 固定密钥：避免 --reload / 重启时密钥变化导致已登录 session 全部失效
@@ -43,3 +44,4 @@ app.include_router(agents_router)
 app.include_router(judge_router)
 app.include_router(octobus_router)
 app.include_router(aggregation_router)
+app.include_router(ingest_router)

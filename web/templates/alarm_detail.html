@@ -2,13 +2,18 @@
 {% block title %}告警 #{{ alarm.id }} - Alarm Judge{% endblock %}
 {% block content %}
   {% set p = alarm.payload %}
+  {% set c = p.category or '' %}
+  {% set is_ioc = (c == 'IOC告警') %}
+  {% set is_web = (c == 'Web攻击') %}
+  {% set is_net = (c == '网络攻击') %}
+  {% set is_other = (not is_ioc and not is_web and not is_net) %}
   <div class="page-title" style="display:flex; justify-content:space-between; align-items:center;">
     <span>告警 #{{ alarm.id }} 详情</span>
     <div style="display:flex; gap:12px; align-items:center;">
       <button type="button" id="judgeBtn" onclick="judge()" style="padding:8px 16px; border:none; border-radius:8px; background:#16a34a; color:#fff; font-size:14px; cursor:pointer;">AI 研判</button>
       <button type="button" onclick="showJudgements()" style="padding:8px 16px; border:none; border-radius:8px; background:#64748b; color:#fff; font-size:14px; cursor:pointer;">研判历史</button>
       <button type="button" onclick="showRaw()" style="padding:8px 16px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">原始文件查询</button>
-      <a class="link" href="/tasks/{{ alarm.task_id }}" style="font-size:14px;">← 返回任务</a>
+      <a class="link" href="{{ alarm.back_url }}" style="font-size:14px;">← {{ alarm.back_label }}</a>
     </div>
   </div>
 
@@ -18,64 +23,53 @@
   </div>
 
   <div class="card">
-    <h2>基本信息</h2>
-    <table>
+    <h2>基本信息{% if alarm.alarm_id_value %}<span style="font-weight:normal; color:#94a3b8; font-size:13px;">（告警ID：{{ alarm.alarm_id_value }}）</span>{% endif %}</h2>
+    {% if alarm.standard_fields %}
+    <table style="table-layout:fixed; width:100%;">
+      <colgroup>
+        <col style="width:130px;"><col><col style="width:130px;"><col>
+      </colgroup>
       <tbody>
-        <tr><th style="width:140px;">源地址</th><td>{{ p.sip or '-' }}{% if p.sport %}:{{ p.sport }}{% endif %}</td>
-            <th style="width:140px;">目的地址</th><td>{{ p.dip or '-' }}{% if p.dport %}:{{ p.dport }}{% endif %}</td></tr>
-        <tr><th>Host</th><td>{{ p.host or '-' }}</td>
-            <th>受害主机</th><td>{{ p.victim or '-' }}</td></tr>
-        <tr><th>攻击者</th><td>{{ p.attacker or '-' }}</td>
-            <th>类别</th><td>{{ p.category or '-' }}</td></tr>
-        {% if alarm.is_ioc %}
-        <tr><th>IOC 值</th><td>{{ p.ioc_value or '-' }}</td>
-            <th>恶意家族</th><td>{{ p.malicious_family or '-' }}</td></tr>
-        <tr><th>协议</th><td>{{ p.protocol or '-' }}</td>
-            <th>MD5</th><td style="word-break:break-all;">{{ p.md5 or '-' }}</td></tr>
-        <tr><th>发送者</th><td>{{ p.sender or '-' }}</td>
-            <th>威胁名称</th><td>{{ p.threat_name or '-' }}</td></tr>
-        {% else %}
-        <tr><th>漏洞类型</th><td>{{ p.vuln_type or '-' }}</td>
-            <th>漏洞名称</th><td>{{ p.vuln_name or p.threat_name or '-' }}</td></tr>
-        <tr><th>请求方法</th><td>{{ p.req_method or '-' }}</td>
-            <th>URI</th><td class="uri" title="{{ p.uri or '' }}">{{ p.uri or '-' }}</td></tr>
-        <tr><th>文件</th><td>{{ p.file_name or '-' }}</td>
-            <th>状态码</th><td>{{ p.status_code or '-' }}</td></tr>
-        <tr><th>User-Agent</th><td colspan="3" style="word-break:break-all;">{{ p.agent or '-' }}</td></tr>
-        {% endif %}
-        <tr><th>发布时间</th><td>{{ p.vuln_release or '-' }}</td>
-            <th>访问时间</th><td>{{ p.last_access_time | ts }}</td></tr>
+        {% for f in alarm.standard_fields %}
+          {% if loop.index0 % 2 == 0 %}<tr>{% endif %}
+          <th title="{{ f.name }}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ f.name }}</th>
+          <td title="{{ f.value }}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ f.value }}</td>
+          {% if loop.index0 % 2 == 1 %}</tr>{% endif %}
+        {% endfor %}
+        {% if alarm.standard_fields | length % 2 == 1 %}<th></th><td></td></tr>{% endif %}
       </tbody>
     </table>
+    {% else %}
+    <div class="muted">无标准字段</div>
+    {% endif %}
   </div>
 
-  <div class="card">
-    <h2>漏洞描述</h2>
-    {% if p.vuln_desc %}<p style="font-size:14px; line-height:1.7; margin-bottom:12px;">{{ p.vuln_desc }}</p>{% endif %}
-    {% if p.vuln_harm %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">危害</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_harm }}</p>{% endif %}
-    {% if p.vuln_solution %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解决方案</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_solution }}</p>{% endif %}
-    {% if not p.vuln_desc and not p.vuln_harm and not p.vuln_solution %}<div class="muted">无描述信息</div>{% endif %}
-  </div>
-
-  {% if alarm.is_ioc %}
+  {% if is_ioc or is_net or (is_other and alarm.payload_hexdump) %}
   <div class="card">
     <h2>载荷 (Payload)</h2>
-    {% if p.payload %}
-    <h3 style="font-size:13px; color:#334155; margin:6px 0;">base64 原文</h3>
-    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap; word-break:break-all;">{{ p.payload }}</pre>
-    {% if alarm.payload_decoded_text %}
-    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解码后文本</h3>
-    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ alarm.payload_decoded_text }}</pre>
-    {% endif %}
-    {% if alarm.payload_decoded_hex %}
-    <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解码后 Hex</h3>
-    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap; word-break:break-all;">{{ alarm.payload_decoded_hex }}</pre>
-    {% endif %}
+    {% if alarm.payload_hexdump %}
+    <div id="hexdump-wrap" style="display:flex; gap:12px; align-items:stretch; width:100%; overflow-x:auto;">
+      <div class="hexdump-col" style="background:#0f172a; padding:12px 20px; border-radius:6px; color:#64748b; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; white-space:pre; flex:0 0 auto;">
+        {% for line in alarm.payload_hexdump %}<div style="line-height:1.7;">{{ line.offset }}:</div>{% endfor %}
+      </div>
+      <div class="hexdump-col" style="background:#0f172a; padding:12px 14px; border-radius:6px; color:#e2e8f0; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; flex:1 1 0; text-align:center;">
+        <div style="display:inline-block; text-align:left; white-space:pre;">
+          {% for line in alarm.payload_hexdump %}<div style="line-height:1.7;">{{ line.hex }}</div>{% endfor %}
+        </div>
+      </div>
+      <div class="hexdump-col" style="background:#0f172a; padding:12px 14px; border-radius:6px; color:#86efac; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; flex:1 1 0; text-align:center;">
+        <div style="display:inline-block; text-align:left; white-space:pre;">
+          {% for line in alarm.payload_hexdump %}<div style="line-height:1.7;">|{{ line.ascii }}|</div>{% endfor %}
+        </div>
+      </div>
+    </div>
     {% else %}
-    <div class="muted">无载荷数据</div>
+    <div class="muted">无数据</div>
     {% endif %}
   </div>
-  {% else %}
+  {% endif %}
+
+  {% if is_web or (is_other and (p.req_header or p.req_param or p.req_body)) %}
   <div class="card">
     <h2>HTTP 请求</h2>
     {% if p.req_header %}
@@ -90,9 +84,11 @@
     <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">请求体</h3>
     <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:300px; white-space:pre-wrap;">{{ p.req_body }}</pre>
     {% endif %}
-    {% if not p.req_header and not p.req_param and not p.req_body %}<div class="muted">无请求数据</div>{% endif %}
+    {% if not p.req_header and not p.req_param and not p.req_body %}<div class="muted">无数据</div>{% endif %}
   </div>
+  {% endif %}
 
+  {% if is_web or (is_other and (p.rsp_header or p.rsp_body)) %}
   <div class="card">
     <h2>HTTP 响应</h2>
     {% if p.rsp_header %}
@@ -103,7 +99,23 @@
     <h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">响应体</h3>
     <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:400px; white-space:pre-wrap;">{{ p.rsp_body }}</pre>
     {% endif %}
-    {% if not p.rsp_header and not p.rsp_body %}<div class="muted">无响应数据</div>{% endif %}
+    {% if not p.rsp_header and not p.rsp_body %}<div class="muted">无数据</div>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if not is_ioc and (p.vuln_desc or p.vuln_harm or p.vuln_solution) %}
+  <div class="card">
+    <h2>漏洞描述</h2>
+    {% if p.vuln_desc %}<p style="font-size:14px; line-height:1.7; margin-bottom:12px;">{{ p.vuln_desc }}</p>{% endif %}
+    {% if p.vuln_harm %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">危害</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_harm }}</p>{% endif %}
+    {% if p.vuln_solution %}<h3 style="font-size:13px; color:#334155; margin:10px 0 6px;">解决方案</h3><p style="font-size:14px; line-height:1.7;">{{ p.vuln_solution }}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if p.file_content %}
+  <div class="card">
+    <h2>文件内容</h2>
+    <pre style="background:#0f172a; color:#e2e8f0; padding:14px; border-radius:8px; font-size:12px; overflow:auto; max-height:400px; white-space:pre-wrap; word-break:break-all;">{{ p.file_content }}</pre>
   </div>
   {% endif %}
 
@@ -144,6 +156,23 @@
 
   <script>
     var NL = String.fromCharCode(10);
+    function fitHexdump() {
+      var wrap = document.getElementById('hexdump-wrap');
+      if (!wrap) return;
+      var cols = wrap.querySelectorAll('.hexdump-col');
+      if (!cols.length) return;
+      var fontSize = 14;
+      var charW = fontSize * 0.6; // 等宽字体字符宽约 0.6 * fontSize
+      var avail = (wrap.clientWidth - 180) / 2; // hex/ascii 列平分后的单列可用宽
+      if (avail <= 0) return;
+      for (var i = 0; i < cols.length; i++) { cols[i].style.fontSize = fontSize + 'px'; }
+      // hex 列：48 字符，用字间距分散填满
+      var hexSpacing = Math.max(0, (avail - 48 * charW) / 47);
+      cols[1].style.letterSpacing = hexSpacing + 'px';
+      // ascii 列：18 字符，用字间距分散填满
+      var asciiSpacing = Math.max(0, (avail - 18 * charW) / 17);
+      cols[2].style.letterSpacing = asciiSpacing + 'px';
+    }
     function esc(s) {
       return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
@@ -341,5 +370,7 @@
       renderJudgeResult({{ judgement | tojson }});
     });
 {% endif %}
+    window.addEventListener('DOMContentLoaded', fitHexdump);
+    window.addEventListener('resize', fitHexdump);
   </script>
 {% endblock %}

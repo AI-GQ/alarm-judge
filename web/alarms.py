@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import base64
 import json
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -10,6 +13,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 import database
 from auth import get_current_user
 from core import templates
+from ingest import apply_mapping
+from log import get_logger
+
+logger = get_logger("alarms")
 
 router = APIRouter()
 
@@ -42,16 +49,92 @@ def _attach_latest_judgements(alarms: list[dict]) -> list[dict]:
     return alarms
 
 
-def _enrich_for_display(alarms: list[dict]) -> list[dict]:
-    """从原始 JSON 解析出列表展示所需的 IOC 字段。"""
-    for a in alarms:
+def _parse_standard_fields(alarm: dict) -> dict:
+    """优先从 normalized 读取标准字段，旧数据 fallback 到原始 data。"""
+    for key in ("normalized", "data"):
+        raw = alarm.get(key)
+        if not raw:
+            continue
         try:
-            d = json.loads(a.get("data") or "{}")
+            d = json.loads(raw)
+            if isinstance(d, dict) and d:
+                return d
         except (json.JSONDecodeError, TypeError):
-            d = {}
-        a["ioc_value"] = d.get("ioc_value")
-        a["malicious_family"] = d.get("malicious_family")
-        a["protocol"] = d.get("protocol")
+            continue
+    return {}
+
+
+def _is_base64_payload(s: str) -> bool:
+    """判断 payload 是否为纯 base64 字符串（否则视为 hexdump 等原文格式）。"""
+    t = (s or "").strip()
+    return len(t) >= 8 and re.fullmatch(r"[A-Za-z0-9+/=]+", t) is not None
+
+
+def _parse_hexdump(text: str) -> bytes | None:
+    """解析 hexdump 文本（偏移 + 十六进制字节 + 可选 ASCII 列）还原原始字节；非 hexdump 返回 None。"""
+    out = bytearray()
+    matched = False
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # 行首必须是偏移地址（4-16 位 hex 后跟冒号/竖线/空格）
+        m = re.match(r"^[0-9a-fA-F]{4,16}\s*[:|]\s*", line) or re.match(r"^[0-9a-fA-F]{4,16}\s+", line)
+        if not m:
+            continue
+        line = line[m.end():]
+        # 只提取开头的连续十六进制字节对（每字节后跟空格，最多 16 字节），忽略右侧 ASCII 列
+        hex_part = re.match(r"(?:[0-9a-fA-F]{2}\s+){1,16}", line)
+        if hex_part:
+            for hb in re.findall(r"[0-9a-fA-F]{2}", hex_part.group(0)):
+                out.append(int(hb, 16))
+                matched = True
+    return bytes(out) if matched else None
+
+
+def _payload_to_bytes(payload_val) -> bytes | None:
+    """把 payload 统一解析成原始字节：base64 解码 / hexdump 还原 / 明文按 utf-8 编码。"""
+    s = str(payload_val)
+    if _is_base64_payload(s):
+        try:
+            return base64.b64decode(s)
+        except Exception:
+            pass
+    raw = _parse_hexdump(s)
+    if raw is not None:
+        return raw
+    # 某些数据源把 hexdump 作为 JSON 字符串存储（外层双引号 + \n 转义），先反序列化再解析
+    try:
+        decoded = json.loads(s)
+        if isinstance(decoded, str):
+            raw = _parse_hexdump(decoded)
+            if raw is not None:
+                return raw
+    except (json.JSONDecodeError, TypeError):
+        pass
+    return s.encode("utf-8", errors="replace")
+
+
+def _to_hexdump_view(data: bytes) -> list[dict]:
+    """把字节转成 hexdump 三列视图（偏移 + 十六进制 + ASCII），每行 16 字节。"""
+    lines = []
+    for i in range(0, len(data), 16):
+        chunk = data[i:i + 16]
+        first = " ".join(f"{b:02X}" for b in chunk[:8])
+        second = " ".join(f"{b:02X}" for b in chunk[8:])
+        hex_part = (first + "  " + second) if second else first
+        ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+        lines.append({"offset": f"{i:08X}", "hex": hex_part, "ascii": ascii_part})
+    return lines
+
+
+def _enrich_for_display(alarms: list[dict]) -> list[dict]:
+    """把标准字段（优先 normalized，fallback 原始 data）合并到告警对象供列表展示。"""
+    for a in alarms:
+        d = _parse_standard_fields(a)
+        for k, v in d.items():
+            if v not in (None, ""):
+                a[k] = v
     return alarms
 
 
@@ -98,9 +181,23 @@ async def import_alarms(
     request: Request,
     files: list[UploadFile] = File(...),
     create_judge_tasks: bool = Form(False),
+    strategy_id: str = Form(...),
     user: str = Depends(get_current_user),
 ):
-    alarms: list[tuple[dict, str]] = []
+    logger.info("[import] 接收范化策略 strategy_id=%s, create_judge_tasks=%s", strategy_id, create_judge_tasks)
+    # 获取范化策略映射规则
+    mappings: list = []
+    try:
+        strategy = database.get_ingest_strategy(int(strategy_id))
+    except (TypeError, ValueError):
+        strategy = None
+    if strategy is None:
+        logger.warning("[import] 范化策略不存在 strategy_id=%s，将按原始字段入库", strategy_id)
+    else:
+        mappings = strategy.get("mappings", []) or []
+        logger.info("[import] 加载范化策略「%s」，映射规则 %d 条", strategy.get("name"), len(mappings))
+
+    alarms: list[tuple[dict, str, str | None]] = []
     filenames: list[str] = []
     errors: list[str] = []
 
@@ -120,7 +217,14 @@ async def import_alarms(
             if not isinstance(item, dict):
                 errors.append(f"{filename}: 存在非对象条目，已跳过")
                 continue
-            alarms.append((extract_fields(item), json.dumps(item, ensure_ascii=False)))
+            # 按范化策略映射为标准字段
+            normalized_json = None
+            if mappings:
+                normalized = apply_mapping(item, mappings)
+                normalized = {k: v for k, v in normalized.items() if v not in (None, "")}
+                if normalized:
+                    normalized_json = json.dumps(normalized, ensure_ascii=False)
+            alarms.append((extract_fields(item), json.dumps(item, ensure_ascii=False), normalized_json))
 
     if errors and not alarms:
         task_status = "failed"
@@ -144,11 +248,12 @@ async def import_alarms(
 
     alarm_ids = []
     alarm_items = []
-    for fields, data_json in alarms:
-        alarm_id = database.insert_alarm(task_id, str(uuid.uuid4()), fields, data_json)
+    for fields, data_json, normalized_json in alarms:
+        alarm_id = database.insert_alarm(task_id, str(uuid.uuid4()), fields, data_json, normalized_json)
         alarm_ids.append(alarm_id)
+        standard_json = normalized_json or data_json
         try:
-            alarm_items.append((alarm_id, json.loads(data_json)))
+            alarm_items.append((alarm_id, json.loads(standard_json)))
         except (json.JSONDecodeError, TypeError):
             pass
 
@@ -226,21 +331,72 @@ def alarm_detail(request: Request, alarm_id: int, user: str = Depends(get_curren
     alarm = database.get_alarm(alarm_id)
     if alarm is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="告警不存在")
-    try:
-        payload = json.loads(alarm["data"])
-    except json.JSONDecodeError:
-        payload = {}
-    alarm["payload"] = payload
-    from embedding import alarm_type_of
-    alarm["is_ioc"] = alarm_type_of(payload) == "ioc"
-    if alarm["is_ioc"] and payload.get("payload"):
-        try:
-            raw = base64.b64decode(payload["payload"])
-            alarm["payload_decoded_hex"] = raw.hex()
-            alarm["payload_decoded_text"] = raw.decode("utf-8", errors="replace")
-        except Exception:
-            alarm["payload_decoded_hex"] = None
-            alarm["payload_decoded_text"] = None
+    standard_payload = _parse_standard_fields(alarm)
+    alarm["payload"] = standard_payload
+    # 标准字段展示列表（有值字段 + 中文名，按 alarm_model 顺序，排除大字段走下方详细卡片）
+    from alarm_model import alarm_model
+    large_fields = {
+        "payload", "req_header", "req_body", "req_param", "rsp_header", "rsp_body",
+        "file_content", "mail_info", "vuln_desc", "vuln_harm", "vuln_solution",
+    }
+    name_map = {item.get("field"): item.get("name", item.get("field")) for item in alarm_model}
+    # 展示顺序：先按用户指定顺序，后续按含义分组
+    field_order = [
+        "last_access_time", "first_access_time",
+        "attacker", "victim",
+        "sip", "dip", "sport", "dport", "src_mac", "dst_mac",
+        "threat_name",
+        "rule_id", "ioc_value",
+        "alarm_level", "attack_result",
+        "protocol", "application",
+        "category",
+        "confidence", "attack_count",
+        "alarm_type", "kill_chain", "attack_method", "attack_campaign", "malicious_family", "att_ck",
+        "uri", "host", "cookie", "agent", "referer", "xff", "http_status", "req_method",
+        "rule_key", "rule_version", "ioc_source", "nid",
+        "vuln_name", "vuln_type", "vuln_release", "affected_system", "code_language", "site_app", "cnnvd", "cve_id",
+        "file_name", "file_md5", "file_path", "file_size", "file_dir",
+        "addressee", "addresser", "cc", "attachment", "subject",
+        "serial_num", "source_ip", "company",
+        "is_white", "alarm_tag", "asset_ip", "asset_name", "asset_group", "asset_tag",
+        "attacker_location", "attacker_asset", "victim_location", "victim_asset",
+        "specialist", "username", "password",
+    ]
+    alarm_id_value = standard_payload.get("alarm_id")
+    standard_fields = []
+    seen = set()
+    for field in field_order:
+        if field in large_fields or field in seen:
+            continue
+        seen.add(field)
+        val = standard_payload.get(field)
+        if val not in (None, ""):
+            standard_fields.append({"field": field, "name": name_map.get(field, field), "value": val})
+    # 兜底：顺序未覆盖的字段按 alarm_model 原顺序追加
+    for item in alarm_model:
+        field = item.get("field")
+        if field == "alarm_id" or field in large_fields or field in seen:
+            continue
+        seen.add(field)
+        val = standard_payload.get(field)
+        if val not in (None, ""):
+            standard_fields.append({"field": field, "name": item.get("name", field), "value": val})
+    alarm["standard_fields"] = standard_fields
+    alarm["alarm_id_value"] = alarm_id_value
+    # payload 处理：统一解析成原始字节，生成 hexdump 三列视图（偏移 + 十六进制 + ASCII）
+    payload_val = standard_payload.get("payload")
+    if payload_val:
+        data = _payload_to_bytes(payload_val)
+        if data is not None:
+            alarm["payload_hexdump"] = _to_hexdump_view(data)
+    # 根据来源决定返回链接：从告警列表进入返回列表，从任务详情进入返回任务
+    referer = request.headers.get("referer", "")
+    if "/tasks/" in referer:
+        alarm["back_url"] = f"/tasks/{alarm['task_id']}"
+        alarm["back_label"] = "返回任务"
+    else:
+        alarm["back_url"] = "/alarms"
+        alarm["back_label"] = "返回列表"
     auto_judge = request.query_params.get("judge") == "1"
     judgement = database.get_latest_judgement(alarm_id)
     return templates.TemplateResponse(

@@ -38,7 +38,7 @@ def build_event_payload(group: dict) -> dict:
     judgements = database.get_group_alarm_judgements(leader_id)
     leader_judgement = judgements.get(leader_id) or {}
     leader_alarm = database.get_alarm(leader_id)
-    leader_payload = json.loads(leader_alarm["data"]) if leader_alarm else {}
+    leader_payload = database.parse_standard_fields(leader_alarm) if leader_alarm else {}
 
     alarms = []
     for aid in alarm_ids:
@@ -51,7 +51,7 @@ def build_event_payload(group: dict) -> dict:
             })
     return {
         "threat_name": leader_payload.get("threat_name"),
-        "result": leader_payload.get("result"),
+        "result": leader_payload.get("attack_result"),
         "alert_conclusion": leader_judgement.get("alert_conclusion"),
         "behavioral_result": leader_judgement.get("behavioral_result"),
         "alarms": alarms,

@@ -91,6 +91,7 @@ def init_db() -> None:
                 category TEXT,
                 last_access_time INTEGER,
                 data TEXT NOT NULL,
+                normalized TEXT,
                 similar_group_id INTEGER,
                 FOREIGN KEY (task_id) REFERENCES import_tasks (id)
             )
@@ -100,6 +101,8 @@ def init_db() -> None:
         alarm_cols = [r["name"] for r in conn.execute("PRAGMA table_info(alarms)")]
         if "similar_group_id" not in alarm_cols:
             conn.execute("ALTER TABLE alarms ADD COLUMN similar_group_id INTEGER")
+        if "normalized" not in alarm_cols:
+            conn.execute("ALTER TABLE alarms ADD COLUMN normalized TEXT")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS judgements (
@@ -146,15 +149,15 @@ def init_db() -> None:
                     ("webattack", "req_body", "text", 0.9),
                     ("webattack", "uri", "text", 0.9),
                     ("webattack", "rsp_body", "text", 0.9),
-                    ("webattack", "status_code", "structured", 0),
+                    ("webattack", "http_status", "structured", 0),
                     ("webattack", "threat_name", "structured", 0),
                     ("webattack", "rule_id", "structured", 0),
-                    ("webattack", "result", "structured", 0),
+                    ("webattack", "attack_result", "structured", 0),
                     ("ioc", "protocol", "structured", 0),
                     ("ioc", "ioc_value", "structured", 0),
                     ("ioc", "attacker", "structured", 0),
                     ("ioc", "threat_name", "structured", 0),
-                    ("ioc", "result", "structured", 0),
+                    ("ioc", "attack_result", "structured", 0),
                 ],
             )
         conn.execute(
@@ -185,6 +188,17 @@ def init_db() -> None:
                 error TEXT,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (task_id) REFERENCES import_tasks (id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ingest_strategies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                mappings TEXT NOT NULL,
+                sample_keys TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -240,14 +254,14 @@ def increment_judge_done(task_id: int) -> None:
     _retry_on_lock(_do)
 
 
-def insert_alarm(task_id: int, alarm_uuid: str, fields: dict, data_json: str) -> int:
+def insert_alarm(task_id: int, alarm_uuid: str, fields: dict, data_json: str, normalized_json: str | None = None) -> int:
     with get_connection() as conn:
         cur = conn.execute(
             """
             INSERT INTO alarms
                 (uuid, task_id, sip, sport, dip, dport, host, vuln_type, vuln_name,
-                 req_method, uri, file_name, status_code, category, last_access_time, data)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 req_method, uri, file_name, status_code, category, last_access_time, data, normalized)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 alarm_uuid,
@@ -266,6 +280,7 @@ def insert_alarm(task_id: int, alarm_uuid: str, fields: dict, data_json: str) ->
                 fields.get("category"),
                 fields.get("last_access_time"),
                 data_json,
+                normalized_json,
             ),
         )
         conn.commit()
@@ -305,6 +320,21 @@ def get_alarm(alarm_id: int) -> dict | None:
             "SELECT * FROM alarms WHERE id = ?", (alarm_id,)
         ).fetchone()
     return dict(row) if row else None
+
+
+def parse_standard_fields(alarm: dict) -> dict:
+    """从告警记录解析标准字段：优先 normalized（范化结果），旧数据 fallback 到原始 data。"""
+    for key in ("normalized", "data"):
+        raw = alarm.get(key)
+        if not raw:
+            continue
+        try:
+            d = json.loads(raw)
+            if isinstance(d, dict) and d:
+                return d
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return {}
 
 
 def create_judgement(alarm_id: int, status: str, created_at: str) -> int:
@@ -503,25 +533,22 @@ def get_alarm_embeddings(alarm_id: int) -> dict[str, list[float]]:
 
 
 def get_alarms_in_task(task_id: int, exclude_id: int | None = None) -> list[dict]:
-    """获取同任务的告警（含 id、payload、similar_group_id）。"""
+    """获取同任务的告警（含 id、payload 标准字段、similar_group_id）。"""
     with get_connection() as conn:
         if exclude_id is not None:
             rows = conn.execute(
-                "SELECT id, data, similar_group_id FROM alarms WHERE task_id = ? AND id != ?",
+                "SELECT id, data, normalized, similar_group_id FROM alarms WHERE task_id = ? AND id != ?",
                 (task_id, exclude_id),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, data, similar_group_id FROM alarms WHERE task_id = ?",
+                "SELECT id, data, normalized, similar_group_id FROM alarms WHERE task_id = ?",
                 (task_id,),
             ).fetchall()
     result = []
     for r in rows:
         d = dict(r)
-        try:
-            d["payload"] = json.loads(d.pop("data"))
-        except (json.JSONDecodeError, TypeError):
-            d["payload"] = {}
+        d["payload"] = parse_standard_fields({"normalized": d.pop("normalized"), "data": d.pop("data")})
         result.append(d)
     return result
 
@@ -577,31 +604,16 @@ def get_alarm_similar_group(alarm_id: int) -> int | None:
 
 
 def get_similar_groups(task_id: int) -> list[dict]:
-    """获取任务下的相似组：每个组长及其组员（相似告警）。"""
+    """获取任务下的相似组：每个组长及其组员（相似告警），字段为标准字段。"""
     with get_connection() as conn:
         rows = conn.execute(
-            """
-            SELECT id, similar_group_id, sip, sport, dip, dport,
-                   vuln_type, vuln_name, req_method, uri, status_code,
-                   last_access_time, category, data
-            FROM alarms WHERE task_id = ? ORDER BY id
-            """,
+            "SELECT id, similar_group_id, data, normalized FROM alarms WHERE task_id = ? ORDER BY id",
             (task_id,),
         ).fetchall()
     alarms = []
     for r in rows:
         a = dict(r)
-        try:
-            payload = json.loads(a.pop("data"))
-        except (json.JSONDecodeError, TypeError):
-            payload = {}
-        a["threat_name"] = payload.get("threat_name")
-        result_val = payload.get("result")
-        try:
-            result_int = int(result_val)
-        except (TypeError, ValueError):
-            result_int = None
-        a["result"] = {0: "企图", 1: "成功", 2: "失陷", 3: "失败"}.get(result_int, result_val)
+        a.update(parse_standard_fields({"normalized": a.pop("normalized"), "data": a.pop("data")}))
         alarms.append(a)
     groups = []
     for a in alarms:
@@ -697,3 +709,67 @@ def list_events(task_id: int) -> list[dict]:
                 pass
         result.append(e)
     return result
+
+
+def create_ingest_strategy(name: str, mappings: list, sample_keys: list, created_at: str) -> int:
+    def _do():
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO ingest_strategies (name, mappings, sample_keys, created_at) VALUES (?, ?, ?, ?)",
+                (name, json.dumps(mappings, ensure_ascii=False), json.dumps(sample_keys, ensure_ascii=False), created_at),
+            )
+            conn.commit()
+            return cur.lastrowid
+    return _retry_on_lock(_do)
+
+
+def update_ingest_strategy(strategy_id: int, name: str, mappings: list, sample_keys: list) -> None:
+    def _do():
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE ingest_strategies SET name = ?, mappings = ?, sample_keys = ? WHERE id = ?",
+                (name, json.dumps(mappings, ensure_ascii=False), json.dumps(sample_keys, ensure_ascii=False), strategy_id),
+            )
+            conn.commit()
+    _retry_on_lock(_do)
+
+
+def list_ingest_strategies() -> list[dict]:
+    """列出所有范化策略（mappings/sample_keys 反序列化）。"""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM ingest_strategies ORDER BY id").fetchall()
+    result = []
+    for r in rows:
+        s = dict(r)
+        for k in ("mappings", "sample_keys"):
+            try:
+                s[k] = json.loads(s[k])
+            except (json.JSONDecodeError, TypeError):
+                s[k] = [] if k == "sample_keys" else s[k]
+        result.append(s)
+    return result
+
+
+def get_ingest_strategy(strategy_id: int) -> dict | None:
+    """获取单个范化策略（mappings/sample_keys 反序列化）。"""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM ingest_strategies WHERE id = ?", (strategy_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    s = dict(row)
+    for k in ("mappings", "sample_keys"):
+        try:
+            s[k] = json.loads(s[k])
+        except (json.JSONDecodeError, TypeError):
+            s[k] = [] if k == "sample_keys" else s[k]
+    return s
+
+
+def delete_ingest_strategy(strategy_id: int) -> None:
+    def _do():
+        with get_connection() as conn:
+            conn.execute("DELETE FROM ingest_strategies WHERE id = ?", (strategy_id,))
+            conn.commit()
+    _retry_on_lock(_do)

@@ -1,0 +1,749 @@
+{% extends "base.html" %}
+{% block title %}告警范化 - Alarm Judge{% endblock %}
+{% block content %}
+<div class="page-title">告警范化</div>
+
+<div class="tabs">
+  <button type="button" id="tabBtnFields" onclick="switchTab('tab-fields', this)" class="tab active">标准字段</button>
+  <button type="button" id="tabBtnNormalize" onclick="switchTab('tab-normalize', this)" class="tab">范化策略</button>
+</div>
+
+<div id="tab-fields" class="card">
+  <h2>标准字段（<span id="fieldsCount">0</span> 个）</h2>
+  <div id="standardFieldsContent"><div class="muted">加载中...</div></div>
+</div>
+
+<div id="tab-normalize" class="card" style="display:none;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+    <h2 style="margin:0;">范化策略</h2>
+    <button type="button" onclick="openAddModal()" style="padding:9px 20px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">新 增</button>
+  </div>
+  <div id="strategyList"></div>
+</div>
+
+<!-- 输入弹窗：上传/粘贴样本 -->
+<div id="addModal" class="raw-modal" style="display:none;">
+  <div class="raw-modal-backdrop" onclick="closeAddModal()"></div>
+  <div class="raw-modal-box">
+    <div class="raw-modal-header">
+      <span>新增范化策略</span>
+    </div>
+    <div style="padding:18px 22px; overflow:auto;">
+      <div style="margin-bottom:14px;">
+        <div class="muted" style="margin-bottom:6px;">上传 JSON 文件（数组最多取前 10 条为样本）</div>
+        <input type="file" id="fileInput" accept=".json" multiple style="display:none;" onchange="onFileSelected(this)">
+        <button type="button" id="fileChooseBtn" onclick="document.getElementById('fileInput').click()"
+                style="padding:8px 16px; border:1px dashed #cbd5e1; border-radius:8px; background:#f8fafc; color:#334155; font-size:13px; cursor:pointer;">＋ 选择文件</button>
+        <div id="fileTags" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;"></div>
+      </div>
+      <div style="margin-bottom:14px;">
+        <div class="muted" style="margin-bottom:6px;">或粘贴 JSON 文本</div>
+        <textarea id="sampleInput" rows="6"
+          placeholder='{"status_code":200,"result":1,"category":"skyeye_webattack"}'
+          style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-family:monospace; font-size:13px; resize:vertical; box-sizing:border-box;"></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="button" id="cancelAddBtn" onclick="closeAddModal()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">取 消</button>
+        <button type="button" id="normalizeBtn" onclick="doNormalize()" style="padding:9px 24px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">解 析</button>
+      </div>
+      <div id="normalizeMsg" style="margin-top:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑弹窗：可编辑映射表格 -->
+<div id="editModal" class="raw-modal" style="display:none;">
+  <div class="raw-modal-backdrop"></div>
+  <div class="raw-modal-box" style="width:1150px; max-width:96%;">
+    <div class="raw-modal-header">
+      <span>编辑范化策略</span>
+      <span id="editStats" style="margin-left:auto; font-size:13px; color:#64748b; font-weight:400;"></span>
+    </div>
+    <div id="editModalBody" style="padding:18px 22px; overflow:auto;">
+      <div style="margin-bottom:14px; display:flex; align-items:center; gap:8px;">
+        <span style="font-size:14px; font-weight:600; color:#334155; white-space:nowrap;">策略名称：<span style="color:#dc2626;">*</span></span>
+        <input type="text" id="strategyName" class="edit-input" style="width:320px;" placeholder="请输入策略名称">
+      </div>
+      <table class="edit-table">
+        <thead>
+          <tr><th style="width:15%;">样本 key</th><th style="width:22%;">样本 value</th><th style="width:20%;">标准 key</th><th style="width:12%;">处理方法</th><th>处理结果</th></tr>
+        </thead>
+        <tbody id="editTableBody"></tbody>
+      </table>
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px;">
+        <button type="button" onclick="closeEditModal()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">取 消</button>
+        <button type="button" onclick="saveStrategy()" style="padding:9px 24px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">保 存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="confirmModal" class="raw-modal" style="display:none;">
+  <div class="raw-modal-backdrop"></div>
+  <div class="raw-modal-box" style="width:420px;">
+    <div class="raw-modal-header"><span>提示</span></div>
+    <div style="padding:16px 22px; font-size:14px; color:#0f172a;" id="confirmMsg"></div>
+    <div style="display:flex; justify-content:flex-end; gap:10px; padding:0 22px 16px;">
+      <button type="button" onclick="confirmCancel()" style="padding:8px 18px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">取 消</button>
+      <button type="button" onclick="confirmOk()" style="padding:8px 18px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">继 续</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .raw-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
+  .raw-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+  .raw-modal-box { position: relative; z-index: 1; background: #fff; border-radius: 12px; width: 620px; max-width: 92%; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .raw-modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 15px; font-weight: 600; }
+  .file-tag {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; background: #eff6ff; color: #1d4ed8;
+    border: 1px solid #bfdbfe; border-radius: 8px; font-size: 13px;
+  }
+  .file-remove { cursor: pointer; color: #64748b; font-weight: 700; border: none; background: none; font-size: 16px; line-height: 1; padding: 0; }
+  .file-remove:hover { color: #dc2626; }
+  .edit-select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; width: 100%; box-sizing: border-box; }
+  .edit-input { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; width: 100%; box-sizing: border-box; }
+  .edit-table { table-layout: fixed; width: 100%; }
+  .edit-table th, .edit-table td { word-break: break-all; white-space: normal; vertical-align: top; }
+  .search-select { position: relative; }
+  .search-options {
+    position: absolute; top: 100%; left: 0; right: 0;
+    max-height: 220px; overflow-y: auto;
+    background: #fff; border: 1px solid #cbd5e1; border-radius: 6px;
+    z-index: 20; box-shadow: 0 4px 12px rgba(0,0,0,.12);
+  }
+  .search-option { padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  .search-option:hover { background: #eff6ff; }
+  .search-option.empty { color: #94a3b8; cursor: default; }
+  .preview-value {
+    display: -webkit-box;
+    -webkit-line-clamp: 10;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-all;
+  }
+  .search-clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    border: none; background: none; color: #94a3b8; cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
+  }
+  .search-clear:hover { color: #dc2626; }
+  .concat-tag {
+    display: inline-block; margin: 2px; padding: 2px 8px;
+    background: #eff6ff; color: #1d4ed8; border-radius: 4px; font-size: 12px;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .red-border { border-color: #dc2626 !important; }
+</style>
+
+<script>
+  var strategies = [];
+  var standardFields = [];
+  var editRows = [];        // 编辑表格行
+  var editSample = null;    // 第一条样本（结果预览用）
+  var allSampleKeys = [];   // 样本字段并集
+  var fieldValues = {};    // 每个字段的去重值
+  var editingIndex = -1;    // -1=新增，>=0=编辑第几个策略
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function switchTab(id, btn) {
+    ['tab-fields', 'tab-normalize'].forEach(function (tid) {
+      document.getElementById(tid).style.display = 'none';
+    });
+    document.getElementById(id).style.display = 'block';
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+  }
+
+  async function loadStandardFields() {
+    try {
+      var resp = await fetch('/ingest/standard-fields');
+      var data = await resp.json();
+      if (data.ok) {
+        standardFields = data.fields || [];
+        renderStandardFields();
+      }
+    } catch (e) {
+      document.getElementById('standardFieldsContent').innerHTML = '<div class="flash">加载标准字段失败</div>';
+    }
+  }
+  function renderStandardFields() {
+    var fields = standardFields;
+    document.getElementById('fieldsCount').textContent = fields.length;
+    var box = document.getElementById('standardFieldsContent');
+    var html = '<table><thead><tr><th>字段名</th><th>中文名</th><th>类型</th><th>样例</th></tr></thead><tbody>';
+    fields.forEach(function (item) {
+      var f = item.field || '';
+      var n = item.name || '';
+      var t = item.type || 'string';
+      var v = item.value || [];
+      var typeLabel = t === 'enum' ? ('枚举(' + v.join('/') + ')') : 'string';
+      html += '<tr>'
+        + '<td><code style="background:#f1f5f9; padding:2px 6px; border-radius:4px;">' + esc(f) + '</code></td>'
+        + '<td>' + esc(n) + '</td>'
+        + '<td>' + esc(typeLabel) + '</td>'
+        + '<td>' + esc(item.sample || '') + '</td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+  }
+
+  // ===== 输入弹窗 =====
+  var selectedFiles = [];
+  var isLoading = false;
+  function setLoading(state) {
+    isLoading = state;
+    document.getElementById('normalizeBtn').disabled = state;
+    document.getElementById('cancelAddBtn').disabled = state;
+    document.getElementById('fileChooseBtn').disabled = state;
+    document.getElementById('sampleInput').disabled = state;
+    document.getElementById('fileInput').disabled = state;
+    renderFileTags();
+  }
+  function openAddModal() {
+    document.getElementById('addModal').style.display = 'flex';
+    document.getElementById('normalizeMsg').innerHTML = '';
+  }
+  function closeAddModal() {
+    document.getElementById('addModal').style.display = 'none';
+  }
+  function onFileSelected(input) {
+    Array.prototype.forEach.call(input.files, function (f) { selectedFiles.push(f); });
+    input.value = '';
+    renderFileTags();
+  }
+  function renderFileTags() {
+    var box = document.getElementById('fileTags');
+    if (!selectedFiles.length) { box.innerHTML = ''; return; }
+    var html = '';
+    selectedFiles.forEach(function (f, idx) {
+      html += '<span class="file-tag"><span>' + esc(f.name) + '</span>'
+        + '<button type="button" class="file-remove" ' + (isLoading ? 'disabled' : '') + ' onclick="removeFile(' + idx + ')" title="移除">×</button></span>';
+    });
+    box.innerHTML = html;
+  }
+  function removeFile(idx) { selectedFiles.splice(idx, 1); renderFileTags(); }
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = reject;
+      reader.readAsText(file);
+    });
+  }
+  async function getSample() {
+    if (selectedFiles.length) {
+      var allSamples = [];
+      for (var i = 0; i < selectedFiles.length; i++) {
+        var text = await readFile(selectedFiles[i]);
+        var r = parseSample(text);
+        if (r.error) return r;
+        allSamples = allSamples.concat(r.samples);
+      }
+      return { samples: allSamples };
+    }
+    var textarea = document.getElementById('sampleInput').value.trim();
+    if (textarea) return parseSample(textarea);
+    return { error: '请上传文件或粘贴 JSON 文本' };
+  }
+  function parseSample(text) {
+    var data;
+    try { data = JSON.parse(text); } catch (e) { return { error: 'JSON 解析失败：' + String(e) }; }
+    var samples;
+    if (Array.isArray(data)) {
+      if (!data.length) return { error: '数组为空' };
+      samples = data;
+    } else if (typeof data === 'object' && data !== null) {
+      samples = [data];
+    } else {
+      return { error: '样本必须是 JSON 对象或数组' };
+    }
+    return { samples: samples };
+  }
+  async function doNormalize() {
+    var msg = document.getElementById('normalizeMsg');
+    var btn = document.getElementById('normalizeBtn');
+    var cancelBtn = document.getElementById('cancelAddBtn');
+    var got;
+    try { got = await getSample(); } catch (e) {
+      msg.innerHTML = '<div class="flash">读取样本失败：' + esc(String(e)) + '</div>'; return;
+    }
+    if (got.error) { msg.innerHTML = '<div class="flash">' + esc(got.error) + '</div>'; return; }
+    var samples = got.samples.slice(0, 10);
+    if (got.samples.length > 10) {
+      msg.innerHTML = '<div class="flash">共 ' + got.samples.length + ' 条，最多取前 10 条作为样本</div>';
+      return;
+    }
+    setLoading(true);
+    msg.innerHTML = '<div style="text-align:center; padding:16px; font-size:15px; color:#2563eb; font-weight:600;">模型分析中，请稍候…</div>';
+    try {
+      var resp = await fetch('/ingest/normalize', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ samples: samples })
+      });
+      var data = await resp.json();
+      setLoading(false);
+      if (data.ok) {
+        msg.innerHTML = '';
+        document.getElementById('addModal').style.display = 'none';
+        enterEditMode(data, samples[0]);
+      } else {
+        msg.innerHTML = '<div class="flash">解析失败：' + esc(data.error || '') + '</div>';
+      }
+    } catch (e) {
+      setLoading(false);
+      msg.innerHTML = '<div class="flash">请求失败：' + esc(String(e)) + '</div>';
+    }
+  }
+
+  // ===== 编辑弹窗 =====
+  function buildEditRows(mappings) {
+    return allSampleKeys.map(function (key) {
+      var m = null;
+      for (var i = 0; i < mappings.length; i++) {
+        if ((mappings[i].sources || []).indexOf(key) !== -1) { m = mappings[i]; break; }
+      }
+      // concat 的额外字段（非主字段 sources[0]）那一行，target 留空
+      if (m && m.transform === 'concat' && (m.sources || [])[0] !== key) {
+        return { source: key, extraSources: [], target: '', transform: '', separator: '', values: {} };
+      }
+      var extraSources = (m && m.transform === 'concat') ? (m.sources || []).slice(1) : [];
+      return {
+        source: key,
+        extraSources: extraSources,
+        target: m ? m.target : '',
+        transform: m ? m.transform : '',
+        separator: m ? (m.separator || '') : '',
+        values: m ? (m.values || {}) : {},
+      };
+    });
+  }
+  function enterEditMode(data, sample) {
+    editSample = sample;
+    editingIndex = -1;
+    allSampleKeys = data.sample_keys || [];
+    fieldValues = data.field_values || {};
+    editRows = buildEditRows(data.mappings || []);
+    document.getElementById('strategyName').value = '';
+    selectedFiles = [];
+    renderFileTags();
+    document.getElementById('sampleInput').value = '';
+    document.getElementById('editModal').style.display = 'flex';
+    document.getElementById('editModalBody').scrollTop = 0;
+    renderEditTable();
+  }
+  function closeEditModal() {
+    document.getElementById('editModal').style.display = 'none';
+  }
+  function showSearchOptions(idx) {
+    var box = document.getElementById('searchOptions_' + idx);
+    renderSearchOptions(idx, box, editRows[idx].target || '');
+    box.style.display = 'block';
+  }
+  function onSearchInput(idx, val) {
+    var box = document.getElementById('searchOptions_' + idx);
+    renderSearchOptions(idx, box, val);
+    box.style.display = 'block';
+  }
+  function renderSearchOptions(idx, box, kw) {
+    kw = (kw || '').toLowerCase();
+    var matched = standardFields.filter(function (item) {
+      var f = item.field || '';
+      var n = item.name || '';
+      return f.toLowerCase().indexOf(kw) !== -1 || n.toLowerCase().indexOf(kw) !== -1;
+    });
+    var html = '';
+    if (!matched.length) {
+      html = '<div class="search-option empty">无匹配字段</div>';
+    } else {
+      matched.forEach(function (item) {
+        var f = item.field || '';
+        var n = item.name || '';
+        var label = n ? (f + '(' + n + ')') : f;
+        html += '<div class="search-option" onmousedown="selectOption(' + idx + ', \'' + esc(f) + '\')">' + esc(label) + '</div>';
+      });
+    }
+    box.innerHTML = html;
+  }
+  var pendingSelect = null;
+  function selectOption(idx, val) {
+    var usedBy = -1;
+    for (var i = 0; i < editRows.length; i++) {
+      if (i !== idx && editRows[i].target === val) { usedBy = i; break; }
+    }
+    if (usedBy >= 0) {
+      pendingSelect = { idx: idx, val: val, usedBy: usedBy };
+      document.getElementById('confirmMsg').innerHTML = '标准字段「' + esc(val) + '」已被第 ' + (usedBy + 1) + ' 行使用，是否继续？继续将取消之前的映射。';
+      document.getElementById('confirmModal').style.display = 'flex';
+      return;
+    }
+    editRows[idx].target = val;
+    renderEditTable();
+  }
+  function confirmOk() {
+    if (pendingSelect) {
+      var p = pendingSelect;
+      editRows[p.usedBy].target = '';
+      editRows[p.usedBy].transform = '';
+      editRows[p.usedBy].separator = '';
+      editRows[p.usedBy].values = {};
+      editRows[p.usedBy].extraSources = [];
+      editRows[p.idx].target = p.val;
+      pendingSelect = null;
+      document.getElementById('confirmModal').style.display = 'none';
+      renderEditTable();
+    } else {
+      document.getElementById('confirmModal').style.display = 'none';
+    }
+  }
+  function confirmCancel() {
+    pendingSelect = null;
+    document.getElementById('confirmModal').style.display = 'none';
+    renderEditTable();
+  }
+  function hideSearchOptions(idx) {
+    setTimeout(function () {
+      var box = document.getElementById('searchOptions_' + idx);
+      if (box) box.style.display = 'none';
+    }, 150);
+  }
+  function editTransform(idx, val) {
+    editRows[idx].transform = val;
+    expandState[idx] = null;  // 切换方法时收起展开区
+    renderEditTable();
+  }
+  function editSeparator(idx, val) { editRows[idx].separator = val; }
+  function saveSeparator(idx) {
+    var input = document.getElementById('separatorInput_' + idx);
+    if (input) editRows[idx].separator = input.value;
+    expandState[idx] = null;
+    renderEditTable();
+  }
+  function toggleConcatSource(idx, key, checked) {
+    if (!editRows[idx].extraSources) editRows[idx].extraSources = [];
+    if (checked) {
+      if (editRows[idx].extraSources.indexOf(key) === -1) editRows[idx].extraSources.push(key);
+    } else {
+      editRows[idx].extraSources = editRows[idx].extraSources.filter(function (k) { return k !== key; });
+    }
+    renderEditTable();
+  }
+  function editValue(idx, rawVal, newVal) {
+    if (newVal === '' || newVal == null) {
+      delete editRows[idx].values[String(rawVal)];
+    } else {
+      editRows[idx].values[String(rawVal)] = newVal;
+    }
+  }
+  function deleteEnumValue(idx, rawVal) {
+    delete editRows[idx].values[String(rawVal)];
+    renderEditTable();
+  }
+  function editRawValue(idx, oldVal, newVal) {
+    if (newVal === '' || newVal === oldVal) return;
+    var values = editRows[idx].values || {};
+    var v = values[String(oldVal)];
+    delete values[String(oldVal)];
+    values[String(newVal)] = v;
+    renderEditTable();  // 同步 DOM，避免后续枚举值下拉仍引用旧占位键
+  }
+  function addEnumValue(idx) {
+    var values = editRows[idx].values || {};
+    values['__new__' + Date.now() + '_' + Math.floor(Math.random() * 10000)] = '';
+    editRows[idx].values = values;
+    renderEditTable();
+  }
+  function saveEnumMap(idx) {
+    expandState[idx] = null;
+    renderEditTable();
+  }
+  function renderConcatOptions(idx, kw) {
+    kw = (kw || '').toLowerCase();
+    var row = editRows[idx];
+    var html = '';
+    allSampleKeys.forEach(function (k) {
+      if (k.toLowerCase().indexOf(kw) === -1) return;
+      var checked = (row.extraSources || []).indexOf(k) !== -1 || k === row.source;
+      html += '<label style="display:inline-flex; align-items:center; gap:3px; margin-right:12px; cursor:pointer;">'
+        + '<input type="checkbox" ' + (checked ? 'checked' : '') + (k === row.source ? ' disabled' : '') + ' onchange="toggleConcatSource(' + idx + ', \'' + esc(k) + '\', this.checked)">'
+        + '<code>' + esc(k) + '</code></label>';
+    });
+    return html;
+  }
+  function renderConcatPicker(idx, kw) {
+    var box = document.getElementById('concatPicker_' + idx);
+    if (box) box.innerHTML = renderConcatOptions(idx, kw);
+  }
+  function sampleValues(key) {
+    if (fieldValues && fieldValues[key] && fieldValues[key].length) {
+      return fieldValues[key];
+    }
+    return [];
+  }
+  function previewResult(row) {
+    if (!row.target || !row.transform) return undefined;  // 标准 key 或方法缺失，无结果
+    var v;
+    if (row.transform === 'concat') {
+      var keys = [row.source].concat(row.extraSources || []);
+      v = keys.map(function (k) {
+        return String(editSample && editSample[k] != null ? editSample[k] : '');
+      }).join(row.separator || '');
+    } else {
+      v = editSample ? editSample[row.source] : undefined;
+      if (row.transform === 'enum_map') {
+        v = row.values[String(v)] !== undefined ? row.values[String(v)] : v;
+      }
+    }
+    return v;
+  }
+  function fieldName(field) {
+    for (var i = 0; i < standardFields.length; i++) {
+      if (standardFields[i].field === field) return standardFields[i].name || '';
+    }
+    return '';
+  }
+  function fieldEnumValues(field) {
+    for (var i = 0; i < standardFields.length; i++) {
+      if (standardFields[i].field === field) return standardFields[i].value || [];
+    }
+    return [];
+  }
+  function clearTarget(idx) {
+    editRows[idx].target = '';
+    editRows[idx].transform = '';
+    editRows[idx].separator = '';
+    editRows[idx].values = {};
+    editRows[idx].extraSources = [];
+    expandState[idx] = null;
+    renderEditTable();
+  }
+  function onSearchFocus(idx, input) {
+    input.value = '';
+    showSearchOptions(idx);
+  }
+  var expandState = {};
+  function toggleExpand(idx, type) {
+    expandState[idx] = expandState[idx] === type ? null : type;
+    renderEditTable();
+  }
+  function renderEditTable() {
+    var box = document.getElementById('editTableBody');
+    var processed = 0, unprocessed = 0;
+    editRows.forEach(function (r) {
+      if (r.target && r.transform) processed++; else unprocessed++;
+    });
+    var statsEl = document.getElementById('editStats');
+    if (statsEl) statsEl.textContent = processed + ' 个字段已处理，' + unprocessed + ' 个字段未处理';
+    var html = '';
+    editRows.forEach(function (row, idx) {
+      html += '<tr style="vertical-align:top;">';
+      // 样本 key（concat 时展示选中的字段；未映射标红）
+      html += '<td>';
+      if (row.transform === 'concat') {
+        var allSources = [row.source].concat(row.extraSources || []);
+        allSources.forEach(function (k) { html += '<span class="concat-tag">' + esc(k) + '</span>'; });
+        html += '<div style="margin-top:6px;"><a class="link" style="font-size:12px;" href="javascript:void(0)" onclick="toggleExpand(' + idx + ', \'concat_picker\')">设置拼接字段</a></div>';
+      } else {
+        html += '<code' + (row.target ? '' : ' style="color:#dc2626; font-weight:600;"') + '>' + esc(row.source) + '</code>';
+      }
+      html += '</td>';
+      // 样本 value
+      var sv = editSample ? editSample[row.source] : undefined;
+      var svStr = String(sv == null ? '' : sv);
+      html += '<td><div class="preview-value" title="' + esc(svStr) + '">' + esc(svStr) + '</div></td>';
+      // 标准 key 选择器（显示 key(中文名) + 清空）
+      html += '<td><div class="search-select">';
+      var displayVal = row.target ? (row.target + (fieldName(row.target) ? '(' + fieldName(row.target) + ')' : '')) : '';
+      var targetRed = row.transform && !row.target;
+      html += '<input type="text" class="edit-input' + (targetRed ? ' red-border' : '') + '" placeholder="选择标准字段" value="' + esc(displayVal) + '"'
+        + ' onfocus="onSearchFocus(' + idx + ', this)" oninput="onSearchInput(' + idx + ', this.value)" onblur="hideSearchOptions(' + idx + ')">';
+      if (row.target) {
+        html += '<button type="button" class="search-clear" onmousedown="clearTarget(' + idx + ')" title="清空">×</button>';
+      }
+      html += '<div class="search-options" id="searchOptions_' + idx + '" style="display:none;"></div>';
+      html += '</div></td>';
+      // 处理方法中文下拉 + 小字提示
+      var methodRed = row.target && !row.transform;
+      html += '<td><select class="edit-select' + (methodRed ? ' red-border' : '') + '" onchange="editTransform(' + idx + ', this.value)">'
+        + '<option value=""' + (row.transform === '' ? ' selected' : '') + '>请选择</option>'
+        + '<option value="direct"' + (row.transform === 'direct' ? ' selected' : '') + '>映射</option>'
+        + '<option value="concat"' + (row.transform === 'concat' ? ' selected' : '') + '>拼接</option>'
+        + '<option value="enum_map"' + (row.transform === 'enum_map' ? ' selected' : '') + '>枚举映射</option>'
+        + '</select>';
+      if (row.transform === 'concat') {
+        html += '<div style="margin-top:4px;"><a class="link" style="font-size:12px;" href="javascript:void(0)" onclick="toggleExpand(' + idx + ', \'separator\')">设置拼接符</a>';
+        if (row.separator) html += '<span class="muted" style="font-size:12px;"> ' + esc(row.separator) + '</span>';
+        html += '</div>';
+      } else if (row.transform === 'enum_map') {
+        html += '<div style="margin-top:4px;"><a class="link" style="font-size:12px;" href="javascript:void(0)" onclick="toggleExpand(' + idx + ', \'enum_map\')">查看映射关系</a></div>';
+      }
+      html += '</td>';
+      // 处理结果预览（10 行截断，悬浮完整）
+      var pv = previewResult(row);
+      var pvStr = String(pv == null ? '' : pv);
+      html += '<td><div class="preview-value" title="' + esc(pvStr) + '">' + esc(pvStr) + '</div></td>';
+      html += '</tr>';
+      // 展开编辑区
+      if (expandState[idx] === 'concat_picker') {
+        html += '<tr><td colspan="5" style="background:#f8fafc;"><div style="padding:8px 12px;">拼接字段（按顺序勾选）：';
+        html += '<input class="edit-input" style="width:200px; margin-bottom:6px;" placeholder="搜索样本字段" oninput="renderConcatPicker(' + idx + ', this.value)">';
+        html += '<div id="concatPicker_' + idx + '">' + renderConcatOptions(idx, '') + '</div>';
+        html += '</div></td></tr>';
+      }
+      if (expandState[idx] === 'separator') {
+        html += '<tr><td colspan="5" style="background:#f8fafc;"><div style="padding:8px 12px;">拼接符：'
+          + '<input class="edit-input" id="separatorInput_' + idx + '" style="width:120px;" placeholder="如 -" value="' + esc(row.separator) + '" onkeydown="if(event.key===\'Enter\'){saveSeparator(' + idx + ');}">'
+          + '<button type="button" onclick="saveSeparator(' + idx + ')" style="margin-left:6px; padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">保存</button>'
+          + '</div></td></tr>';
+      }
+      if (expandState[idx] === 'enum_map') {
+        html += '<tr><td colspan="5" style="background:#f8fafc;"><div style="padding:8px 12px;">映射关系（左=原始值，右=枚举值）：';
+        html += '<table style="width:auto; min-width:420px;"><thead><tr><th>原始值</th><th>标准值</th><th></th></tr></thead><tbody>';
+        var evals = [];
+        sampleValues(row.source).forEach(function (v) { evals.push(v); });
+        Object.keys(row.values || {}).forEach(function (k) {
+          if (evals.indexOf(k) === -1) evals.push(k);
+        });
+        var enumVals = fieldEnumValues(row.target);
+        evals.forEach(function (rv) {
+          var isNew = String(rv).indexOf('__new__') === 0;
+          var displayRaw = isNew ? '' : rv;
+          html += '<tr>'
+            + '<td><input class="edit-input" value="' + esc(displayRaw) + '" placeholder="输入原始值" onchange="editRawValue(' + idx + ', \'' + esc(rv) + '\', this.value)"></td>'
+            + '<td>' + (enumVals.length
+              ? ('<select class="edit-select" onchange="editValue(' + idx + ', \'' + esc(rv) + '\', this.value)">'
+                + '<option value="">（选枚举值）</option>'
+                + enumVals.map(function (ev) { return '<option value="' + esc(ev) + '"' + (row.values[String(rv)] === ev ? ' selected' : '') + '>' + esc(ev) + '</option>'; }).join('')
+                + '</select>')
+              : ('<input class="edit-input" value="' + esc(row.values[String(rv)] != null ? row.values[String(rv)] : '') + '" onchange="editValue(' + idx + ', \'' + esc(rv) + '\', this.value)" placeholder="标准值">'))
+            + '</td>'
+            + '<td><a class="link" style="font-size:12px; color:#dc2626;" href="javascript:void(0)" onclick="deleteEnumValue(' + idx + ', \'' + esc(rv) + '\')">删除</a></td>'
+            + '</tr>';
+        });
+        html += '</tbody></table>';
+        html += '<div style="margin-top:6px; display:flex; gap:10px; align-items:center;">'
+          + '<a class="link" style="font-size:12px;" href="javascript:void(0)" onclick="addEnumValue(' + idx + ')">＋ 新增映射</a>'
+          + '<button type="button" onclick="saveEnumMap(' + idx + ')" style="padding:6px 14px; border:none; border-radius:6px; background:#2563eb; color:#fff; font-size:13px; cursor:pointer;">保存</button>'
+          + '</div>';
+        html += '</div></td></tr>';
+      }
+    });
+    box.innerHTML = html;
+  }
+  async function saveStrategy() {
+    for (var _i = 0; _i < editRows.length; _i++) {
+      var _r = editRows[_i];
+      if ((_r.target && !_r.transform) || (!_r.target && _r.transform)) {
+        pendingSelect = null;
+        document.getElementById('confirmMsg').innerHTML = '第 ' + (_i + 1) + ' 行缺少标准 key 或处理方法，请补全后再保存';
+        document.getElementById('confirmModal').style.display = 'flex';
+        return;
+      }
+    }
+    var mappings = [];
+    editRows.forEach(function (row) {
+      if (!row.target) return;  // 未映射的跳过
+      var m = { sources: [row.source], target: row.target, transform: row.transform };
+      if (row.transform === 'concat') {
+        m.sources = [row.source].concat(row.extraSources || []);
+        m.separator = row.separator;
+      }
+      if (row.transform === 'enum_map') {
+        var cleaned = {};
+        Object.keys(row.values || {}).forEach(function (k) {
+          var v = row.values[k];
+          if (k && k.indexOf('__new__') !== 0 && v !== '' && v != null) cleaned[k] = v;
+        });
+        m.values = cleaned;
+      }
+      mappings.push(m);
+    });
+    var record = { name: document.getElementById('strategyName').value.trim(), mappings: mappings, sample_keys: allSampleKeys.slice() };
+    if (!record.name) {
+      pendingSelect = null;
+      document.getElementById('confirmMsg').innerHTML = '请填写策略名称';
+      document.getElementById('confirmModal').style.display = 'flex';
+      return;
+    }
+    try {
+      if (editingIndex >= 0) {
+        var resp = await fetch('/ingest/strategies/' + strategies[editingIndex].id, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(record)
+        });
+      } else {
+        var resp = await fetch('/ingest/strategies', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(record)
+        });
+      }
+      var data = await resp.json();
+      if (!data.ok) { alert('保存失败：' + (data.error || '')); return; }
+      editingIndex = -1;
+      await loadStrategies();
+      closeEditModal();
+      selectedFiles = [];
+      renderFileTags();
+      document.getElementById('sampleInput').value = '';
+    } catch (e) {
+      alert('保存失败：' + String(e));
+    }
+  }
+
+  // ===== 策略列表 =====
+  async function loadStrategies() {
+    try {
+      var resp = await fetch('/ingest/strategies');
+      var data = await resp.json();
+      if (data.ok) {
+        strategies = data.strategies || [];
+        renderStrategies();
+      }
+    } catch (e) {
+      document.getElementById('strategyList').innerHTML = '<div class="flash">加载策略失败</div>';
+    }
+  }
+  function renderStrategies() {
+    var list = document.getElementById('strategyList');
+    if (!strategies.length) { list.innerHTML = '<div class="empty">暂无范化策略</div>'; return; }
+    var html = '<table><thead><tr><th>策略</th><th>创建时间</th><th>操作</th></tr></thead><tbody>';
+    strategies.forEach(function (s, idx) {
+      html += '<tr>'
+        + '<td>' + esc(s.name || ('策略 ' + (idx + 1))) + '</td>'
+        + '<td>' + esc(s.created_at || '-') + '</td>'
+        + '<td><a class="link" href="javascript:void(0)" onclick="editStrategy(' + idx + ')">编辑</a>'
+        + ' · <a class="link" href="javascript:void(0)" onclick="deleteStrategy(' + idx + ')">删除</a></td>'
+        + '</tr>';
+    });
+    html += '</tbody></table>';
+    list.innerHTML = html;
+  }
+  async function deleteStrategy(idx) {
+    if (!confirm('确定删除该策略？')) return;
+    try {
+      var resp = await fetch('/ingest/strategies/' + strategies[idx].id, { method: 'DELETE' });
+      var data = await resp.json();
+      if (data.ok) { await loadStrategies(); }
+      else { alert('删除失败：' + (data.error || '')); }
+    } catch (e) { alert('删除失败：' + String(e)); }
+  }
+  function editStrategy(idx) {
+    var s = strategies[idx];
+    editingIndex = idx;
+    allSampleKeys = (s.sample_keys || []).slice();
+    editSample = null;
+    fieldValues = {};
+    editRows = buildEditRows(s.mappings || []);
+    document.getElementById('strategyName').value = s.name || '';
+    document.getElementById('editModal').style.display = 'flex';
+    document.getElementById('editModalBody').scrollTop = 0;
+    renderEditTable();
+  }
+
+  loadStandardFields();
+  loadStrategies();
+</script>
+{% endblock %}

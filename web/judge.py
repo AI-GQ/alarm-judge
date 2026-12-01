@@ -55,6 +55,10 @@ def _parse_agent_json(output: str):
         return json.loads(text)
     except (json.JSONDecodeError, TypeError):
         pass
+    # 优先提取末尾最后一个完整 JSON（研判结论在末尾，避免误匹配思考过程中引用的代码块）
+    last = _extract_last_json(text)
+    if last is not None:
+        return last
     # 提取 ```json ... ``` 代码块
     m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if m:
@@ -62,10 +66,6 @@ def _parse_agent_json(output: str):
             return json.loads(m.group(1))
         except (json.JSONDecodeError, TypeError):
             pass
-    # 提取末尾最后一个完整 JSON（agent 思考过程较长，最终结论在末尾）
-    last = _extract_last_json(text)
-    if last is not None:
-        return last
     # 提取第一个 { ... } 块（兜底）
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if m:
@@ -89,6 +89,7 @@ def judge_alarm(alarm_data: dict, alarm_id=None):
     """对一条告警调用 judge agent 研判，返回 (研判结论, run_id)。"""
     alarm_json = json.dumps(alarm_data, ensure_ascii=False)
     logger.info("[alarm_id=%s] 研判开始: threat_name=%s", alarm_id, alarm_data.get("threat_name"))
+    logger.info("[alarm_id=%s] 研判告警字段(前500): %s", alarm_id, alarm_json[:500])
     result = _call_agentcompose(
         "agentcompose.v2.RunService/RunAgent",
         {
@@ -161,7 +162,7 @@ def batch_judge_staged(task_id: int, alarm_ids: list[int]):
             alarm = database.get_alarm(alarm_id)
             if alarm is None:
                 return
-            alarm_data = json.loads(alarm["data"])
+            alarm_data = database.parse_standard_fields(alarm)
             judgement_id = database.create_judgement(
                 alarm_id, "running", datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             )
@@ -179,7 +180,7 @@ def batch_judge_staged(task_id: int, alarm_ids: list[int]):
             alarm = database.get_alarm(alarm_id)
             if alarm is None:
                 return
-            alarm_data = json.loads(alarm["data"])
+            alarm_data = database.parse_standard_fields(alarm)
             gid = database.get_alarm_similar_group(alarm_id)
             leader_conclusion = database.get_group_first_conclusion(gid) if gid else None
             judgement_id = database.create_judgement(
@@ -217,10 +218,7 @@ def judge_alarm_endpoint(request: Request, alarm_id: int, user: str = Depends(ge
     alarm = database.get_alarm(alarm_id)
     if alarm is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="告警不存在")
-    try:
-        alarm_data = json.loads(alarm["data"])
-    except (json.JSONDecodeError, TypeError):
-        alarm_data = {}
+    alarm_data = database.parse_standard_fields(alarm)
 
     judgement_id = database.create_judgement(
         alarm_id, "running", datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -255,10 +253,7 @@ def judge_stream_endpoint(request: Request, alarm_id: int, user: str = Depends(g
     alarm = database.get_alarm(alarm_id)
     if alarm is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="告警不存在")
-    try:
-        alarm_data = json.loads(alarm["data"])
-    except (json.JSONDecodeError, TypeError):
-        alarm_data = {}
+    alarm_data = database.parse_standard_fields(alarm)
     alarm_json = json.dumps(alarm_data, ensure_ascii=False)
 
     def _store_result(run_id: str, judgement_id: int):
