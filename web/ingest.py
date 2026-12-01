@@ -1,6 +1,7 @@
 """告警接入：标准字段展示 + 字段映射规范化（alarm-ingest agent）。"""
 import json
 import os
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
@@ -179,6 +180,10 @@ _VALID_TRANSFORMS = {"direct", "concat", "enum_map"}
 _VALID_SEPARATORS = {"/", "|", "-"}
 _MAX_FIELD_NAME = 100
 _MAX_ENUM_VALUE = 5000
+# 枚举字段的枚举值映射（field -> 枚举值集合）
+_ENUM_VALUES = {item["field"]: set(item.get("value", [])) for item in alarm_model if item.get("type") == "enum"}
+# 原始值允许的安全字符（字母数字中文空格下划线点横杠）
+_VALID_RAW_RE = re.compile(r"^[A-Za-z0-9一-鿿 _.-]+$")
 
 
 def _validate_strategy(mappings, sample_keys):
@@ -201,18 +206,27 @@ def _validate_strategy(mappings, sample_keys):
         if not isinstance(sources, list):
             return False, f"第 {i} 条映射的 sources 必须是数组"
         for s in sources:
+            if not _VALID_RAW_RE.fullmatch(str(s)):
+                return False, f"第 {i} 条映射的 sources 字段名「{s}」含特殊字符"
             if len(str(s)) > _MAX_FIELD_NAME:
                 return False, f"第 {i} 条映射的 sources 字段名过长"
         values = m.get("values")
         if values is not None:
             if not isinstance(values, dict):
                 return False, f"第 {i} 条映射的 values 必须是对象"
+            enum_vals = _ENUM_VALUES.get(target)
             for k, v in values.items():
+                if not _VALID_RAW_RE.fullmatch(str(k)):
+                    return False, f"第 {i} 条映射的原始值「{k}」含特殊字符"
                 if len(str(k)) > _MAX_ENUM_VALUE or len(str(v)) > _MAX_ENUM_VALUE:
                     return False, f"第 {i} 条映射的 values 值过长"
+                if enum_vals and str(v) not in enum_vals:
+                    return False, f"第 {i} 条映射的标准值「{v}」不在 {target} 的枚举范围内"
     if not isinstance(sample_keys, list):
         return False, "sample_keys 必须是数组"
     for k in sample_keys:
+        if not _VALID_RAW_RE.fullmatch(str(k)):
+            return False, f"sample_keys 字段名「{k}」含特殊字符"
         if len(str(k)) > _MAX_FIELD_NAME:
             return False, "sample_keys 字段名过长"
     return True, ""
