@@ -4,6 +4,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from agentcompose import _call_agentcompose, fetch_projects_and_agents
 from auth import get_current_user
 from core import templates
+from log import get_logger
+
+logger = get_logger("agents")
 
 router = APIRouter()
 
@@ -15,7 +18,8 @@ def agents_page(request: Request, user: str = Depends(get_current_user)):
     try:
         projects = fetch_projects_and_agents()
     except Exception as exc:
-        error = f"无法连接 agent-compose：{exc}"
+        logger.error("无法连接 agent-compose: %s", exc)
+        error = "智能体连接失败"
     return templates.TemplateResponse(
         "agents.html",
         {"request": request, "username": user, "projects": projects, "error": error},
@@ -37,7 +41,8 @@ def agent_runs_endpoint(
         )
         return JSONResponse(content={"ok": True, "runs": result.get("runs", [])})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
 
 
 @router.get("/agents/run")
@@ -55,7 +60,8 @@ def agent_run_detail_endpoint(
         )
         return JSONResponse(content={"ok": True, "run": result.get("run", {})})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
 
 
 @router.get("/agents/scheduler-runs")
@@ -73,7 +79,8 @@ def scheduler_runs_endpoint(
         )
         return JSONResponse(content={"ok": True, "runs": result.get("runs", [])})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
 
 
 @router.get("/agents/scheduler-run")
@@ -91,7 +98,8 @@ def scheduler_run_detail_endpoint(
         )
         return JSONResponse(content={"ok": True, "run": result.get("run", {})})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
 
 
 @router.get("/agents/schedulers")
@@ -110,7 +118,8 @@ def schedulers_endpoint(
         ]
         return JSONResponse(content={"ok": True, "schedulers": schedulers})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
 
 
 @router.get("/agents/scheduler")
@@ -127,4 +136,5 @@ def scheduler_detail_endpoint(
         )
         return JSONResponse(content={"ok": True, "scheduler": result})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("agent-compose 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "智能体调用失败"})
