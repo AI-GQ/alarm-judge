@@ -214,8 +214,20 @@
   function closeAddModal() {
     document.getElementById('addModal').style.display = 'none';
   }
+  var MAX_FILES = 10;
+  var MAX_FILE_BYTES = 10 * 1024 * 1024;  // 10MB
   function onFileSelected(input) {
-    Array.prototype.forEach.call(input.files, function (f) { selectedFiles.push(f); });
+    Array.prototype.forEach.call(input.files, function (f) {
+      if (selectedFiles.length >= MAX_FILES) {
+        alert('最多上传 ' + MAX_FILES + ' 个文件');
+        return;
+      }
+      if (f.size > MAX_FILE_BYTES) {
+        alert('文件「' + f.name + '」超过 10MB，已跳过');
+        return;
+      }
+      selectedFiles.push(f);
+    });
     input.value = '';
     renderFileTags();
   }

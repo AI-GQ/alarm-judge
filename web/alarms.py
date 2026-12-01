@@ -176,6 +176,11 @@ def tasks_page(request: Request, user: str = Depends(get_current_user)):
     )
 
 
+MAX_FILES = 10
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10MB
+MAX_ITEMS_PER_FILE = 10000
+
+
 @router.post("/tasks/import")
 async def import_alarms(
     request: Request,
@@ -185,6 +190,8 @@ async def import_alarms(
     user: str = Depends(get_current_user),
 ):
     logger.info("[import] 接收范化策略 strategy_id=%s, create_judge_tasks=%s", strategy_id, create_judge_tasks)
+    if len(files) > MAX_FILES:
+        return JSONResponse(status_code=413, content={"ok": False, "error": f"最多上传 {MAX_FILES} 个文件"})
     # 获取范化策略映射规则
     mappings: list = []
     try:
@@ -202,8 +209,15 @@ async def import_alarms(
     errors: list[str] = []
 
     for f in files:
-        content = await f.read()
         filename = f.filename or "unnamed"
+        content = b""
+        while True:
+            chunk = await f.read(1024 * 1024)
+            if not chunk:
+                break
+            content += chunk
+            if len(content) > MAX_FILE_BYTES:
+                return JSONResponse(status_code=413, content={"ok": False, "error": f"{filename} 文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB"})
         filenames.append(filename)
         try:
             text = content.decode("utf-8-sig")
@@ -213,6 +227,8 @@ async def import_alarms(
             continue
 
         items = parsed if isinstance(parsed, list) else [parsed]
+        if len(items) > MAX_ITEMS_PER_FILE:
+            return JSONResponse(status_code=413, content={"ok": False, "error": f"{filename} 条目数量超过 {MAX_ITEMS_PER_FILE}"})
         for item in items:
             if not isinstance(item, dict):
                 errors.append(f"{filename}: 存在非对象条目，已跳过")
