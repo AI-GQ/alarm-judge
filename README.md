@@ -86,6 +86,7 @@ alarm-judge/
 | `WEBHOOK_TOKEN` | webhook 推送鉴权 token（与注册 source 时一致） | — |
 | `EMBEDDING_API_KEY` | embedding API key             | — |
 | `EMBEDDING_BASE_URL` | embedding 服务地址                     | — |
+| `SECRET_KEY` | 登录态密钥                              | — |
 
 ### 端口开放策略
 | 端口   | 协议   | 开放策略    |

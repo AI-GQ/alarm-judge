@@ -11,6 +11,7 @@ services:
         EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL}
         TZ: Asia/Shanghai
         WEBHOOK_TOKEN: ${WEBHOOK_TOKEN}
+        SECRET_KEY: ${SECRET_KEY}
       volumes:
         - ./web:/web
       working_dir: /web

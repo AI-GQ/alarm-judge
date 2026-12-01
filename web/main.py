@@ -15,8 +15,9 @@ from octobus import router as octobus_router
 from ingest import router as ingest_router
 
 app = FastAPI(title="Alarm Judge")
-# 固定密钥：避免 --reload / 重启时密钥变化导致已登录 session 全部失效
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-insecure-secret-key")
+SECRET_KEY = os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("未配置环境变量 SECRET_KEY，请设置强随机密钥后再启动")
 app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
 
 
