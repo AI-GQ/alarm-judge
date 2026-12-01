@@ -16,11 +16,11 @@ description: 安全告警研判。按「WAF 拦截 → 白名单 → 黑名单�
 | `threat_name` | 威胁名称 |
 | `sip`/`dip`/`sport`/`dport` | 源/目的 IP 和端口 |
 | `attacker`/`victim` | 攻击者/受害者 IP |
-| `payload` | 攻击载荷（常为 Base64 编码） |
+| `payload` | 攻击载荷（base64 或 hexdump 格式，hexdump 形如 `00000000: 40 77 A9...` 带偏移/十六进制/ASCII 三列） |
 | `req_body`/`req_header`/`rsp_body`/`rsp_header` | 请求/响应体与头 |
-| `status_code` | 响应状态码 |
+| `http_status` | HTTP 状态码 |
 | `ioc_value` | IOC（域名/IP/hash） |
-| `alarm_count` | 过去 7 天每天告警次数（趋势，可用于判断业务触发） |
+| `attack_count` | 告警次数（趋势，可用于判断业务触发） |
 
 ## 一、研判流程
 
@@ -40,7 +40,7 @@ description: 安全告警研判。按「WAF 拦截 → 白名单 → 黑名单�
 ### 2. 白名单条件（正常业务）
 
 - 告警行为符合**正常业务程序调用**（载荷里的行为是正常业务逻辑）→ `alert_conclusion`「无效」（误报）
-- 此时需给出该业务行为的结果（`behavioral_result`：成功/失败/暂不确定）
+- 误报（无效）时 `behavioral_result` 统一判「失败」（该流量并非真实攻击，攻击未命中），不得判「成功」；业务操作是否成功可在 analysis 中说明
 
 ### 3. 黑名单条件（明确威胁）
 
@@ -61,7 +61,7 @@ description: 安全告警研判。按「WAF 拦截 → 白名单 → 黑名单�
 
 ## 四、网络攻击（IDS）告警的重点分析
 
-1. Payload分析：解码payload（Base64编码）字段内容，并分析解码后的十六进制数据，识别OSI层1-4协议（例如TCP、UDP、ICMP）。记录解码内容。若存在`<tools_result>`中的协议解析结果（Base64解码后进行协议解析），需结合工具输出对payload与相关数据进行技术分析，尽可能解码还原更多信息。优先采用工具提供的协议解析结果。
+1. Payload分析：还原 payload 字段内容（base64 或 hexdump 格式）。若为 base64 则解码；若为 hexdump（形如 `00000000: 40 77 A9...` 带偏移/十六进制/ASCII 三列）则提取中间的十六进制列还原原始字节，用 decode.py 解码。再分析还原后的十六进制数据，识别OSI层1-4协议（例如TCP、UDP、ICMP）。记录解码内容。若存在`<tools_result>`中的协议解析结果，需结合工具输出对payload与相关数据进行技术分析，尽可能解码还原更多信息。优先采用工具提供的协议解析结果。
 2. Payload的方向性判断：若`<tools_result>`中存在`packet_info`字段，且其值存在`###[ IP ]###`层，需要取其中的src（源IP）与dst（目的IP），与告警信息<alarm_json>中的sip（源IP）和dip（目的IP）进行对比，需要看一下告警中的源目IP是不是与Payload中的源目的IP是相反的情况，以此来区分payload字段是请求包的payload还是响应包的payload：
     - 如果packet_info的src与<alarm_json>的sip相等，并且packet_info的dst与<alarm_json>的dip也相等，即两者的源IP相等，目的IP也相等，则可以判定当前payload为**请求包**。需要在分析中明确标注："当前数据包为请求方向，由`<sip>:<sport>`连接`<dip>:<dport>`"。
     - 如果packet_info的src与<alarm_json>的dip相等，并且packet_info的dst与<alarm_json>的sip相等，这种就属于两者的源IP和目的IP的值相反的情况，可以判定当前payload为**响应包**。需要在分析中明确标注："当前数据包为响应方向，由`<dip>:<dport>`回复至`<sip>:<sport>`"。

@@ -2,13 +2,15 @@
   <thead>
     <tr>
       <th>ID</th>
-      <th>源地址</th>
-      <th>目的地址</th>
-      <th>类型</th>
-      <th>名称</th>
-      <th>协议/方法</th>
-      <th>目标</th>
-      <th>时间</th>
+      <th>最近发生时间</th>
+      <th>攻击IP</th>
+      <th>受害IP</th>
+      <th>威胁类型</th>
+      <th>威胁名称</th>
+      <th>威胁等级</th>
+      <th>攻击结果</th>
+      <th>规则ID/IOC</th>
+      <th>告警次数</th>
       <th>研判状态</th>
       <th>研判结论</th>
       <th>攻击结果</th>
@@ -19,13 +21,15 @@
     {% for a in alarms %}
     <tr>
       <td>{{ a.id }}</td>
-      <td>{{ a.sip or '-' }}{% if a.sport %}:{{ a.sport }}{% endif %}</td>
-      <td>{{ a.dip or '-' }}{% if a.dport %}:{{ a.dport }}{% endif %}</td>
-      <td>{{ a.vuln_type or a.malicious_family or '-' }}</td>
-      <td>{{ a.vuln_name or '-' }}</td>
-      <td>{{ a.protocol or a.req_method or '-' }}</td>
-      <td class="uri" title="{{ a.ioc_value or a.uri or '' }}">{{ a.ioc_value or a.uri or '-' }}</td>
       <td>{{ a.last_access_time | ts }}</td>
+      <td>{{ a.attacker or '-' }}</td>
+      <td>{{ a.victim or '-' }}</td>
+      <td>{{ a.alarm_type or a.category or '-' }}</td>
+      <td>{{ a.threat_name or a.vuln_name or '-' }}</td>
+      <td>{{ a.alarm_level or '-' }}</td>
+      <td>{{ a.attack_result or '-' }}</td>
+      <td class="uri" title="{{ a.rule_id or a.ioc_value or '' }}">{{ a.rule_id or a.ioc_value or '-' }}</td>
+      <td>{{ a.attack_count or '-' }}</td>
       <td>
         {% if a.judge_status == 'success' %}<span class="badge status-success">研判成功</span>
         {% elif a.judge_status == 'running' %}<span class="badge status-partial">研判中</span>
@@ -40,7 +44,7 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="12" class="empty">暂无告警</td></tr>
+    <tr><td colspan="14" class="empty">暂无告警</td></tr>
     {% endfor %}
   </tbody>
 </table>

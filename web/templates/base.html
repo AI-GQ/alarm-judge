@@ -27,6 +27,25 @@
     }
     .sidebar nav a:hover { background: #1e293b; color: #fff; }
     .sidebar nav a.active { background: #2563eb; color: #fff; }
+    .sidebar .nav-group {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 11px 14px; font-size: 14px; color: #cbd5e1;
+      cursor: pointer; font-weight: 600;
+    }
+    .sidebar .nav-group:hover { color: #fff; }
+    .sidebar .nav-arrow { font-size: 12px; }
+    .sidebar .nav-sub-group { display: none; }
+    .sidebar .nav-sub-group.open { display: block; }
+    .sidebar .nav-sub { padding-left: 26px; }
+    .tabs { display: flex; border-bottom: 2px solid #e2e8f0; margin-bottom: 18px; }
+    .tab {
+      padding: 9px 22px; font-size: 14px; cursor: pointer;
+      color: #64748b; background: #f1f5f9;
+      border: 1px solid #e2e8f0; border-bottom: none;
+      border-radius: 8px 8px 0 0; margin-right: 2px; margin-bottom: -2px;
+    }
+    .tab:hover { color: #2563eb; }
+    .tab.active { background: #fff; color: #2563eb; font-weight: 600; }
     .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
     .topbar {
       background: #fff; padding: 0 28px; height: 56px; display: flex;
@@ -69,10 +88,17 @@
       <div class="logo">Alarm Judge</div>
       <nav>
         <a href="/tasks" class="{{ 'active' if request.url.path.startswith('/tasks') else '' }}">任务提交</a>
-        <a href="/alarms" class="{{ 'active' if request.url.path.startswith('/alarms') else '' }}">全部告警</a>
-        <a href="/agents" class="{{ 'active' if request.url.path.startswith('/agents') else '' }}">Agent审计</a>
-        <a href="/octobus" class="{{ 'active' if request.url.path.startswith('/octobus') else '' }}">OctoBus审计</a>
+        <a href="/alarms" class="{{ 'active' if request.url.path.startswith('/alarms') else '' }}">告警列表</a>
         <a href="/aggregation" class="{{ 'active' if request.url.path.startswith('/aggregation') else '' }}">聚合策略</a>
+        <a href="/ingest" class="{{ 'active' if request.url.path.startswith('/ingest') else '' }}">告警范化</a>
+        <div class="nav-group" onclick="toggleNavGroup(this)">
+          <span>审计</span>
+          <span class="nav-arrow">▾</span>
+        </div>
+        <div class="nav-sub-group {{ 'open' if request.url.path.startswith('/agents') or request.url.path.startswith('/octobus') else '' }}">
+          <a href="/agents" class="nav-sub {{ 'active' if request.url.path.startswith('/agents') else '' }}">智能体审计</a>
+          <a href="/octobus" class="nav-sub {{ 'active' if request.url.path.startswith('/octobus') else '' }}">能力网关审计</a>
+        </div>
       </nav>
     </aside>
     <div class="main">
@@ -84,5 +110,18 @@
       </div>
     </div>
   </div>
+  <script>
+    function toggleNavGroup(el) {
+      var group = el.nextElementSibling;
+      group.classList.toggle('open');
+      var arrow = el.querySelector('.nav-arrow');
+      if (arrow) arrow.textContent = group.classList.contains('open') ? '▾' : '▸';
+    }
+    document.querySelectorAll('.nav-group').forEach(function (g) {
+      var sub = g.nextElementSibling;
+      var arrow = g.querySelector('.nav-arrow');
+      if (arrow) arrow.textContent = sub.classList.contains('open') ? '▾' : '▸';
+    });
+  </script>
 </body>
 </html>

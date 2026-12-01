@@ -7,16 +7,31 @@
 
   <div class="card">
     <h2>导入告警文件</h2>
-    <form action="/tasks/import" method="post" enctype="multipart/form-data" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-      <input type="file" name="files" multiple accept=".json,application/json" required
-             style="flex:1; min-width:200px; padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:#fff;">
-      <label style="display:flex; align-items:center; gap:6px; font-size:14px; color:#334155; white-space:nowrap;">
-        <input type="checkbox" name="create_judge_tasks" value="true" style="width:16px; height:16px;">
-        导入后自动研判
-      </label>
-      <button type="submit" style="padding:10px 22px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">导 入</button>
-    </form>
-    <div class="muted" style="margin-top:8px;">支持同时上传多个 JSON 文件，每个文件可为单个告警对象或告警数组。</div>
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <div>
+        <div class="muted" style="margin-bottom:6px;">上传文件<span style="color:#dc2626;">*</span></div>
+        <input type="file" id="fileInput" multiple accept=".json,application/json" style="display:none;" onchange="onFileSelected(this)">
+        <button type="button" id="fileChooseBtn" onclick="document.getElementById('fileInput').click()"
+                style="padding:8px 16px; border:1px dashed #cbd5e1; border-radius:8px; background:#f8fafc; color:#334155; font-size:13px; cursor:pointer;">＋ 选择文件</button>
+        <div id="fileTags" style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;"></div>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:6px;">范化策略<span style="color:#dc2626;">*</span></div>
+        <select id="strategySelect" style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; min-width:280px;">
+          <option value="">请选择范化策略</option>
+        </select>
+      </div>
+      <div>
+        <label style="display:flex; align-items:center; gap:6px; font-size:14px; color:#334155; cursor:pointer;">
+          <input type="checkbox" id="judgeCheckbox" checked style="width:16px; height:16px;">
+          导入后自动研判
+        </label>
+      </div>
+      <div>
+        <button type="button" onclick="submitImport()" style="padding:10px 24px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">导 入</button>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:12px;">支持同时上传多个 JSON 文件，每个文件可为单个告警对象或告警数组。</div>
   </div>
 
   <div class="card">
@@ -52,4 +67,80 @@
       </tbody>
     </table>
   </div>
+
+  <style>
+    .file-tag {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; background: #eff6ff; color: #1d4ed8;
+      border: 1px solid #bfdbfe; border-radius: 8px; font-size: 13px;
+    }
+    .file-remove { cursor: pointer; color: #64748b; font-weight: 700; border: none; background: none; font-size: 16px; line-height: 1; padding: 0; }
+    .file-remove:hover { color: #dc2626; }
+  </style>
+
+  <script>
+    var importFiles = [];
+    var strategies = [];
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    async function loadStrategies() {
+      try {
+        var resp = await fetch('/ingest/strategies');
+        var data = await resp.json();
+        if (data.ok) {
+          strategies = data.strategies || [];
+          var sel = document.getElementById('strategySelect');
+          strategies.forEach(function (s) {
+            var opt = document.createElement('option');
+            opt.value = s.id;
+            opt.textContent = s.name;
+            sel.appendChild(opt);
+          });
+        }
+      } catch (e) { /* 忽略 */ }
+    }
+    function onFileSelected(input) {
+      Array.prototype.forEach.call(input.files, function (f) { importFiles.push(f); });
+      input.value = '';
+      renderFileTags();
+    }
+    function renderFileTags() {
+      var box = document.getElementById('fileTags');
+      if (!importFiles.length) { box.innerHTML = ''; return; }
+      var html = '';
+      importFiles.forEach(function (f, idx) {
+        html += '<span class="file-tag"><span>' + esc(f.name) + '</span>'
+          + '<button type="button" class="file-remove" onclick="removeFile(' + idx + ')" title="移除">×</button></span>';
+      });
+      box.innerHTML = html;
+    }
+    function removeFile(idx) {
+      importFiles.splice(idx, 1);
+      renderFileTags();
+    }
+    async function submitImport() {
+      if (!importFiles.length) { alert('请上传文件'); return; }
+      var strategyId = document.getElementById('strategySelect').value;
+      if (!strategyId) { alert('请选择范化策略'); return; }
+      var judge = document.getElementById('judgeCheckbox').checked;
+      var fd = new FormData();
+      importFiles.forEach(function (f) { fd.append('files', f); });
+      fd.append('create_judge_tasks', judge ? 'true' : 'false');
+      fd.append('strategy_id', strategyId);
+      try {
+        var resp = await fetch('/tasks/import', { method: 'POST', body: fd });
+        if (resp.redirected || resp.ok) {
+          window.location.href = '/tasks';
+        } else {
+          var data = await resp.json().catch(function () { return {}; });
+          alert('导入失败：' + (data.detail || data.error || ''));
+        }
+      } catch (e) {
+        alert('导入失败：' + String(e));
+      }
+    }
+    loadStrategies();
+  </script>
 {% endblock %}

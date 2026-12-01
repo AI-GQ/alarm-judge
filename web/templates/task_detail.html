@@ -51,10 +51,10 @@
     </div>
   </div>
 
-  <div style="display:flex; gap:10px; margin-bottom:16px;">
-    <button type="button" id="tabBtnAlarms" onclick="switchTab('tab-alarms', this)" class="tab-btn active">告警列表</button>
-    <button type="button" id="tabBtnGroups" onclick="switchTab('tab-groups', this)" class="tab-btn">归并告警</button>
-    <button type="button" id="tabBtnEvents" onclick="switchTab('tab-events', this)" class="tab-btn">事件</button>
+  <div class="tabs">
+    <button type="button" id="tabBtnAlarms" onclick="switchTab('tab-alarms', this)" class="tab active">告警列表</button>
+    <button type="button" id="tabBtnGroups" onclick="switchTab('tab-groups', this)" class="tab">归并告警</button>
+    <button type="button" id="tabBtnEvents" onclick="switchTab('tab-events', this)" class="tab">事件</button>
   </div>
 
   <div id="tab-alarms" class="card">
@@ -68,7 +68,7 @@
       {% for g in groups %}
       <div style="border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px; overflow:hidden;">
         <div style="background:#f8fafc; padding:14px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #e2e8f0;">
-          <strong style="font-size:15px;">{{ g.leader.threat_name or '-' }}-{{ g.leader.result or '-' }}</strong>
+          <strong style="font-size:15px;">{{ g.leader.threat_name or '-' }}-{{ g.leader.attack_result or '-' }}</strong>
           <span style="font-size:13px;">
             <span class="muted">研判结论</span>
             {% if g.leader.judge_conclusion == '有效' %}<span class="badge status-success">有效</span>
@@ -92,8 +92,8 @@
               <td>{{ g.leader.id }}</td>
               <td>{{ g.leader.sip or '-' }}{% if g.leader.sport %}:{{ g.leader.sport }}{% endif %}</td>
               <td>{{ g.leader.dip or '-' }}{% if g.leader.dport %}:{{ g.leader.dport }}{% endif %}</td>
-              <td>{{ g.leader.vuln_type or '-' }}</td>
-              <td>{{ g.leader.vuln_name or '-' }}</td>
+              <td>{{ g.leader.alarm_type or '-' }}</td>
+              <td>{{ g.leader.threat_name or '-' }}</td>
               <td class="uri" title="{{ g.leader.uri or '' }}">{{ g.leader.uri or '-' }}</td>
               <td><a class="link" href="/alarms/{{ g.leader.id }}">查看</a></td>
             </tr>
@@ -102,8 +102,8 @@
               <td>{{ m.id }}</td>
               <td>{{ m.sip or '-' }}{% if m.sport %}:{{ m.sport }}{% endif %}</td>
               <td>{{ m.dip or '-' }}{% if m.dport %}:{{ m.dport }}{% endif %}</td>
-              <td>{{ m.vuln_type or '-' }}</td>
-              <td>{{ m.vuln_name or '-' }}</td>
+              <td>{{ m.alarm_type or '-' }}</td>
+              <td>{{ m.threat_name or '-' }}</td>
               <td class="uri" title="{{ m.uri or '' }}">{{ m.uri or '-' }}</td>
               <td><a class="link" href="/alarms/{{ m.id }}">查看</a></td>
             </tr>
@@ -162,11 +162,6 @@
   </div>
 
   <style>
-    .tab-btn {
-      padding: 9px 20px; border: 1px solid #cbd5e1; border-radius: 8px;
-      background: #fff; color: #334155; font-size: 14px; cursor: pointer;
-    }
-    .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
     .raw-modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 1000; }
     .raw-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
     .raw-modal-box { position: relative; background: #0f172a; border-radius: 12px; width: 82%; max-width: 1000px; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
@@ -179,7 +174,7 @@
         document.getElementById(tid).style.display = 'none';
       });
       document.getElementById(id).style.display = 'block';
-      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
       btn.classList.add('active');
     }
     async function viewAlarm(id) {

@@ -42,7 +42,7 @@ agents:
       一组已经过研判的相似告警
       {
         "threat_name": "威胁名称，例如SQL注入漏洞",
-        "result": "攻击结果，0=企图、1=成功、2=失陷、3=失败，严重程度"失陷 > 成功 > 企图 > 失败"
+        "result": "攻击结果（企图 | 成功 | 失败 | 失陷），严重程度 失陷 > 成功 > 企图 > 失败"
         "alert_conclusion": "有效 | 无效 | 暂不确定，用于告知用户这个请求是否是真实的恶意攻击",
         "behavioral_result": "成功 | 失败 | 暂不确定，用于告诉用户这个攻击是否成功",
         "alarms": [
@@ -101,3 +101,41 @@ agents:
         }
 
         scheduler.on("webhook.alarm.event", "alarm-event-summary", summarize);
+
+ 
+
+  alarm-ingest:
+    provider: claude
+    system_prompt: |
+      你是告警接入的字段映射专家，负责把「原始告警字段」映射到「系统标准字段」。
+      
+      ## 输入
+      1. 标准字段清单：每个标准字段的语义说明（由调用方在 prompt 中动态提供）
+      2. 原始告警字段样本：键值对结构（key-value），字段名 → 字段值
+      
+      ## 输出格式（严格 JSON，会被程序直接执行，不要输出其他内容）
+      {
+        "mappings": [
+          {
+            "sources": ["原始字段名"],
+            "target": "标准字段名",
+            "transform": "direct | concat | enum_map",
+            "separator": "拼接分隔符（仅 concat 需要）",
+            "values": { "原始枚举值": "标准枚举值" }
+          }
+        ],
+        "unmapped": ["无法映射的原始字段名"]
+      }
+      
+      ## 铁律
+      - transform 只能是 direct / concat / enum_map 三种，禁止发明其他类型
+      - direct：字段名对齐，值原样保留
+      - concat：多个原始字段拼成一个标准字段，必须指定 separator，separator默认/
+      - enum_map：枚举归一化，values 里给出「原始值 → 标准值」的映射
+      - 如果target是映射字段，transform优先考虑使用enum_map，标准值只能来自提供的枚举值，否则为标准值给其他。原始值尽量从提供的文本中总结，如果无法获取全部的原始值，可以通过枚举值内容结合原始值内容反推，这条只试用于简单值，比如原始值高、低危此类的简单描述
+      - 无法映射的字段放进 unmapped，不要硬映射
+      - 只输出 JSON，不要输出任何解释文字或 markdown 代码块
+
+    image: chaitin/agent-compose-guest:latest
+    driver:
+      docker: { }

@@ -104,6 +104,31 @@ def decode_hex(s: str):
         return False, s
 
 
+def decode_hexdump(s: str):
+    """hexdump 文本（xxd / hexdump -C 风格，含偏移地址行）还原原始字节并解码。"""
+    out = bytearray()
+    matched = False
+    for line in s.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # 行首必须是偏移地址（4-16 位 hex 后跟冒号/竖线/空格）
+        m = re.match(r"^[0-9a-fA-F]{4,16}\s*[:|]\s*", line) or re.match(r"^[0-9a-fA-F]{4,16}\s+", line)
+        if not m:
+            continue
+        line = line[m.end():]
+        # 只提取开头的连续十六进制字节对（每字节后跟空格，最多 16 字节），忽略右侧 ASCII 列
+        hex_part = re.match(r"(?:[0-9a-fA-F]{2}\s+){1,16}", line)
+        if hex_part:
+            for hb in re.findall(r"[0-9a-fA-F]{2}", hex_part.group(0)):
+                out.append(int(hb, 16))
+                matched = True
+    if not matched:
+        return False, s
+    # 还原原始字节的 hex 表示，交给后续 decode_hex 决定能否解码成文本
+    return True, bytes(out).hex()
+
+
 def decode_base32(s: str):
     """Base32 编码。"""
     t = s.strip().rstrip("=")
@@ -187,6 +212,7 @@ _DECODERS = [
     ("utf8_overlong", decode_utf8_overlong),
     ("unicode", decode_unicode),
     ("url", decode_url),
+    ("hexdump", decode_hexdump),
     ("hex", decode_hex),
     ("base32", decode_base32),
     ("base64", decode_base64),

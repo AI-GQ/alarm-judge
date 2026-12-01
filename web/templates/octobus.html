@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}OctoBus审计 - Alarm Judge{% endblock %}
+{% block title %}能力网关审计 - Alarm Judge{% endblock %}
 {% block content %}
-<div class="page-title">OctoBus审计</div>
+<div class="page-title">能力网关审计</div>
 
-<div style="display:flex; gap:10px; margin-bottom:16px;">
-  <button type="button" id="tabBtnLogs" onclick="switchTab('tab-logs', this)" class="tab-btn active">日志</button>
-  <button type="button" id="tabBtnLinks" onclick="switchTab('tab-links', this)" class="tab-btn">配置</button>
+<div class="tabs">
+  <button type="button" id="tabBtnLogs" onclick="switchTab('tab-logs', this)" class="tab active">日志</button>
+  <button type="button" id="tabBtnLinks" onclick="switchTab('tab-links', this)" class="tab">配置</button>
 </div>
 
 <div id="tab-logs">
   <div class="card">
     <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-      <input type="text" id="fCapset" placeholder="capset（如 alarm-tool）"
+      <input type="text" id="fCapset" placeholder="能力集（如 alarm-tool）"
              style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
-      <input type="text" id="fInstance" placeholder="instance（如 ioc-search）"
+      <input type="text" id="fInstance" placeholder="实例（如 ioc-search）"
              style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:200px;">
-      <input type="text" id="fService" placeholder="service"
+      <input type="text" id="fService" placeholder="工具包"
              style="padding:8px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:14px; width:180px;">
       <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:none; border-radius:8px; background:#2563eb; color:#fff; font-size:14px; cursor:pointer;">查 询</button>
       <button type="button" onclick="loadLogs()" style="padding:9px 20px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#334155; font-size:14px; cursor:pointer;">刷 新</button>
@@ -28,17 +28,10 @@
 </div>
 
 <div id="tab-links" class="card" style="display:none;">
-  <h2>三层链路（service → instance → capset → method）</h2>
+  <h2>三层链路（工具包 → 实例 → 能力集 → 方法）</h2>
   <div id="linksContent"><div class="muted">加载中...</div></div>
 </div>
 
-<style>
-  .tab-btn {
-    padding: 9px 20px; border: 1px solid #cbd5e1; border-radius: 8px;
-    background: #fff; color: #334155; font-size: 14px; cursor: pointer;
-  }
-  .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
-</style>
 
 <script>
   function switchTab(id, btn) {
@@ -46,7 +39,7 @@
       document.getElementById(tid).style.display = 'none';
     });
     document.getElementById(id).style.display = 'block';
-    document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
     btn.classList.add('active');
   }
   function esc(s) {
@@ -88,7 +81,7 @@
       return;
     }
     var html = '<table><thead><tr>'
-      + '<th>时间</th><th>协议</th><th>capset</th><th>service</th><th>instance</th><th>方法</th><th>状态</th><th>耗时</th><th>来源</th>'
+      + '<th>时间</th><th>协议</th><th>能力集</th><th>工具包</th><th>实例</th><th>方法</th><th>状态</th><th>耗时</th><th>来源</th>'
       + '</tr></thead><tbody>';
     records.forEach(function (r) {
       var st = r.http_status || r.grpc_code || '-';
@@ -121,10 +114,10 @@
     var html = '';
 
     html += '<div style="margin-bottom:18px;">';
-    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">① Service（能力包）</div>';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">① 工具包</div>';
     var services = data.services || [];
     if (!services.length) {
-      html += '<div class="muted">无 service</div>';
+      html += '<div class="muted">无工具包</div>';
     } else {
       html += '<table><thead><tr><th>ID</th><th>名称</th></tr></thead><tbody>';
       services.forEach(function (s) {
@@ -136,12 +129,12 @@
     html += '</div>';
 
     html += '<div style="margin-bottom:18px;">';
-    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">② Instance（实例）</div>';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">② 实例</div>';
     var instances = data.instances || [];
     if (!instances.length) {
-      html += '<div class="muted">无 instance</div>';
+      html += '<div class="muted">无实例</div>';
     } else {
-      html += '<table><thead><tr><th>ID</th><th>Service</th><th>状态</th></tr></thead><tbody>';
+      html += '<table><thead><tr><th>ID</th><th>工具包</th><th>状态</th></tr></thead><tbody>';
       instances.forEach(function (it) {
         html += '<tr><td>' + esc(getField(it, 'ID', 'id', 'InstanceID', 'instance_id')) + '</td>'
           + '<td>' + esc(getField(it, 'ServiceID', 'service_id', 'service')) + '</td>'
@@ -152,10 +145,10 @@
     html += '</div>';
 
     html += '<div>';
-    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">③ Capset（能力集 + 暴露方法）</div>';
+    html += '<div style="font-size:13px; font-weight:600; color:#334155; margin-bottom:8px;">③ 能力集（暴露方法）</div>';
     var capsets = data.capsets || [];
     if (!capsets.length) {
-      html += '<div class="muted">无 capset</div>';
+      html += '<div class="muted">无能力集</div>';
     } else {
       html += '<table><thead><tr><th>ID</th><th>名称</th><th>启用</th><th>暴露方法</th></tr></thead><tbody>';
       capsets.forEach(function (c) {
