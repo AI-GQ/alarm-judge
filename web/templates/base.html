@@ -103,7 +103,7 @@
     </aside>
     <div class="main">
       <div class="topbar">
-        <span class="user">当前用户：{{ username }}<a href="/logout">退出</a></span>
+        <span class="user">当前用户：{{ username }}<form method="post" action="/logout" style="display:inline; margin-left:8px;"><button type="submit" style="background:none; border:none; color:#2563eb; cursor:pointer; font-size:14px; padding:0;">退出</button></form></span>
       </div>
       <div class="content">
         {% block content %}{% endblock %}

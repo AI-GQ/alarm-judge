@@ -229,7 +229,8 @@ def judge_alarm_endpoint(request: Request, alarm_id: int, user: str = Depends(ge
         return JSONResponse(content={"ok": True, "conclusion": conclusion})
     except Exception as exc:
         database.update_judgement(judgement_id, "failed", error=str(exc))
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("研判失败 alarm_id=%s: %s", alarm_id, exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "研判失败"})
 
 
 def _iter_connect_messages(byte_iter):
@@ -339,7 +340,8 @@ def judge_stream_endpoint(request: Request, alarm_id: int, user: str = Depends(g
             raise
         except Exception as exc:
             database.update_judgement(judgement_id, "failed", error=str(exc), run_id=run_id)
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)}, ensure_ascii=False)}\n\n"
+            logger.error("流式研判失败 alarm_id=%s: %s", alarm_id, exc)
+            yield f"data: {json.dumps({'type': 'error', 'error': '研判失败'}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 

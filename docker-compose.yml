@@ -11,12 +11,15 @@ services:
         EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL}
         TZ: Asia/Shanghai
         WEBHOOK_TOKEN: ${WEBHOOK_TOKEN}
+        SECRET_KEY: ${SECRET_KEY}
+        ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       volumes:
         - ./web:/web
+        - ./certs:/certs:ro
       working_dir: /web
       ports:
         - 0.0.0.0:8000:8000
-      command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+      command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload --ssl-certfile /certs/fullchain.pem --ssl-keyfile /certs/privkey.pem
 
   octobus:
       image: ghcr.io/chaitin/octobus:latest

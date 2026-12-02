@@ -48,6 +48,9 @@
   <div class="card">
     <h2>载荷 (Payload)</h2>
     {% if alarm.payload_hexdump %}
+    {% if alarm.payload_truncated %}
+    <div class="flash" style="margin-bottom:8px;">载荷过大，仅显示前 64KB</div>
+    {% endif %}
     <div id="hexdump-wrap" style="display:flex; gap:12px; align-items:stretch; width:100%; overflow-x:auto;">
       <div class="hexdump-col" style="background:#0f172a; padding:12px 20px; border-radius:6px; color:#64748b; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; white-space:pre; flex:0 0 auto;">
         {% for line in alarm.payload_hexdump %}<div style="line-height:1.7;">{{ line.offset }}:</div>{% endfor %}

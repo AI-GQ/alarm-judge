@@ -3,6 +3,10 @@ import os
 import urllib.error
 import urllib.request
 
+from log import get_logger
+
+logger = get_logger("agentcompose")
+
 AGENT_COMPOSE_URL = os.environ.get("AGENT_COMPOSE_URL", "http://agent-compose:7410")
 
 
@@ -22,9 +26,8 @@ def _call_agentcompose(service_method: str, body: dict, timeout: int = 30) -> di
             detail = exc.read().decode("utf-8", errors="replace")
         except Exception:
             detail = ""
-        raise RuntimeError(
-            f"agent-compose 返回 HTTP {exc.code}：{detail[:4000]}"
-        ) from exc
+        logger.error("agent-compose 返回 HTTP %s：%s", exc.code, detail[:4000])
+        raise RuntimeError(f"agent-compose 返回 HTTP {exc.code}") from exc
 
 
 def fetch_projects_and_agents() -> list[dict]:

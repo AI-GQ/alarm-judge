@@ -115,8 +115,14 @@ def _payload_to_bytes(payload_val) -> bytes | None:
     return s.encode("utf-8", errors="replace")
 
 
-def _to_hexdump_view(data: bytes) -> list[dict]:
-    """把字节转成 hexdump 三列视图（偏移 + 十六进制 + ASCII），每行 16 字节。"""
+MAX_HEXDUMP_BYTES = 64 * 1024
+
+
+def _to_hexdump_view(data: bytes):
+    """把字节转成 hexdump 三列视图，超 64KB 截断，返回 (行列表, 是否截断)。"""
+    truncated = len(data) > MAX_HEXDUMP_BYTES
+    if truncated:
+        data = data[:MAX_HEXDUMP_BYTES]
     lines = []
     for i in range(0, len(data), 16):
         chunk = data[i:i + 16]
@@ -125,7 +131,7 @@ def _to_hexdump_view(data: bytes) -> list[dict]:
         hex_part = (first + "  " + second) if second else first
         ascii_part = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
         lines.append({"offset": f"{i:08X}", "hex": hex_part, "ascii": ascii_part})
-    return lines
+    return lines, truncated
 
 
 def _enrich_for_display(alarms: list[dict]) -> list[dict]:
@@ -176,6 +182,11 @@ def tasks_page(request: Request, user: str = Depends(get_current_user)):
     )
 
 
+MAX_FILES = 10
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10MB
+MAX_ITEMS_PER_FILE = 10000
+
+
 @router.post("/tasks/import")
 async def import_alarms(
     request: Request,
@@ -185,6 +196,8 @@ async def import_alarms(
     user: str = Depends(get_current_user),
 ):
     logger.info("[import] 接收范化策略 strategy_id=%s, create_judge_tasks=%s", strategy_id, create_judge_tasks)
+    if len(files) > MAX_FILES:
+        return JSONResponse(status_code=413, content={"ok": False, "error": f"最多上传 {MAX_FILES} 个文件"})
     # 获取范化策略映射规则
     mappings: list = []
     try:
@@ -202,8 +215,15 @@ async def import_alarms(
     errors: list[str] = []
 
     for f in files:
-        content = await f.read()
         filename = f.filename or "unnamed"
+        content = b""
+        while True:
+            chunk = await f.read(1024 * 1024)
+            if not chunk:
+                break
+            content += chunk
+            if len(content) > MAX_FILE_BYTES:
+                return JSONResponse(status_code=413, content={"ok": False, "error": f"{filename} 文件超过 {MAX_FILE_BYTES // (1024 * 1024)}MB"})
         filenames.append(filename)
         try:
             text = content.decode("utf-8-sig")
@@ -213,6 +233,8 @@ async def import_alarms(
             continue
 
         items = parsed if isinstance(parsed, list) else [parsed]
+        if len(items) > MAX_ITEMS_PER_FILE:
+            return JSONResponse(status_code=413, content={"ok": False, "error": f"{filename} 条目数量超过 {MAX_ITEMS_PER_FILE}"})
         for item in items:
             if not isinstance(item, dict):
                 errors.append(f"{filename}: 存在非对象条目，已跳过")
@@ -388,7 +410,7 @@ def alarm_detail(request: Request, alarm_id: int, user: str = Depends(get_curren
     if payload_val:
         data = _payload_to_bytes(payload_val)
         if data is not None:
-            alarm["payload_hexdump"] = _to_hexdump_view(data)
+            alarm["payload_hexdump"], alarm["payload_truncated"] = _to_hexdump_view(data)
     # 根据来源决定返回链接：从告警列表进入返回列表，从任务详情进入返回任务
     referer = request.headers.get("referer", "")
     if "/tasks/" in referer:

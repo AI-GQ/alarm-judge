@@ -9,6 +9,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from auth import get_current_user
 from core import templates
+from log import get_logger
+
+logger = get_logger("octobus")
 
 router = APIRouter()
 
@@ -76,7 +79,8 @@ def octobus_logs_api(
         records = fetch_octobus_logs(capset=capset, instance=instance, service=service)
         return JSONResponse(content={"ok": True, "records": records})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("octobus 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "octobus 调用失败"})
 
 
 def _octobus_get(path: str) -> dict:
@@ -113,4 +117,5 @@ def octobus_links_endpoint(request: Request, user: str = Depends(get_current_use
             "capsets": capset_list,
         })
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("octobus 调用失败: %s", exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "octobus 调用失败"})

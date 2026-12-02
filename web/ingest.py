@@ -1,6 +1,7 @@
 """告警接入：标准字段展示 + 字段映射规范化（alarm-ingest agent）。"""
 import json
 import os
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
@@ -106,6 +107,10 @@ def standard_fields_endpoint(request: Request, user: str = Depends(get_current_u
     return JSONResponse(content={"ok": True, "fields": alarm_model})
 
 
+# 原始值允许的安全字符（字母数字中文空格下划线点横杠）
+_VALID_RAW_RE = re.compile(r"^[A-Za-z0-9一-鿿 _.-]+$")
+
+
 @router.post("/ingest/normalize")
 async def normalize_alarm(request: Request, user: str = Depends(get_current_user)):
     """导入原始样本（最多 10 条），调 alarm-ingest 生成映射规则，返回映射 + 解析结果。"""
@@ -128,6 +133,8 @@ async def normalize_alarm(request: Request, user: str = Depends(get_current_user
     field_values = {}
     for _s in samples:
         for _k, _v in _s.items():
+            if not _VALID_RAW_RE.fullmatch(str(_k)):
+                continue
             if _k not in _seen:
                 _seen.add(_k)
                 sample_keys.append(_k)
@@ -165,13 +172,68 @@ async def normalize_alarm(request: Request, user: str = Depends(get_current_user
         })
     except Exception as exc:
         logger.error("[ingest] 字段映射失败: %s", exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "字段映射失败"})
 
 
 @router.get("/ingest/strategies")
 def list_strategies_endpoint(request: Request, user: str = Depends(get_current_user)):
     """列出所有范化策略。"""
     return JSONResponse(content={"ok": True, "strategies": database.list_ingest_strategies()})
+
+
+_VALID_TARGETS = {item["field"] for item in alarm_model}
+_VALID_TRANSFORMS = {"direct", "concat", "enum_map"}
+_VALID_SEPARATORS = {"/", "|", "-"}
+_MAX_FIELD_NAME = 100
+_MAX_ENUM_VALUE = 5000
+# 枚举字段的枚举值映射（field -> 枚举值集合）
+_ENUM_VALUES = {item["field"]: set(item.get("value", [])) for item in alarm_model if item.get("type") == "enum"}
+
+
+def _validate_strategy(mappings, sample_keys):
+    """校验范化策略数据，返回 (是否合法, 错误信息)。"""
+    if not isinstance(mappings, list):
+        return False, "mappings 必须是数组"
+    for i, m in enumerate(mappings, start=1):
+        if not isinstance(m, dict):
+            return False, f"第 {i} 条映射格式错误"
+        target = m.get("target")
+        transform = m.get("transform")
+        sources = m.get("sources", [])
+        if target and target not in _VALID_TARGETS:
+            return False, f"第 {i} 条映射的 target「{target}」不是标准字段"
+        if transform and transform not in _VALID_TRANSFORMS:
+            return False, f"第 {i} 条映射的 transform「{transform}」非法"
+        sep = m.get("separator")
+        if sep not in (None, "") and sep not in _VALID_SEPARATORS:
+            return False, f"第 {i} 条映射的 separator 只支持 / | - 三个分隔符"
+        if not isinstance(sources, list):
+            return False, f"第 {i} 条映射的 sources 必须是数组"
+        for s in sources:
+            if not _VALID_RAW_RE.fullmatch(str(s)):
+                return False, f"第 {i} 条映射的 sources 字段名「{s}」含特殊字符"
+            if len(str(s)) > _MAX_FIELD_NAME:
+                return False, f"第 {i} 条映射的 sources 字段名过长"
+        values = m.get("values")
+        if values is not None:
+            if not isinstance(values, dict):
+                return False, f"第 {i} 条映射的 values 必须是对象"
+            enum_vals = _ENUM_VALUES.get(target)
+            for k, v in values.items():
+                if not _VALID_RAW_RE.fullmatch(str(k)):
+                    return False, f"第 {i} 条映射的原始值「{k}」含特殊字符"
+                if len(str(k)) > _MAX_ENUM_VALUE or len(str(v)) > _MAX_ENUM_VALUE:
+                    return False, f"第 {i} 条映射的 values 值过长"
+                if enum_vals and str(v) not in enum_vals:
+                    return False, f"第 {i} 条映射的标准值「{v}」不在 {target} 的枚举范围内"
+    if not isinstance(sample_keys, list):
+        return False, "sample_keys 必须是数组"
+    for k in sample_keys:
+        if not _VALID_RAW_RE.fullmatch(str(k)):
+            return False, f"sample_keys 字段名「{k}」含特殊字符"
+        if len(str(k)) > _MAX_FIELD_NAME:
+            return False, "sample_keys 字段名过长"
+    return True, ""
 
 
 @router.post("/ingest/strategies")
@@ -184,6 +246,9 @@ async def create_strategy_endpoint(request: Request, user: str = Depends(get_cur
     name = (data.get("name") or "").strip()
     mappings = data.get("mappings", [])
     sample_keys = data.get("sample_keys", [])
+    ok, err = _validate_strategy(mappings, sample_keys)
+    if not ok:
+        return JSONResponse(status_code=400, content={"ok": False, "error": err})
     created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     if not name:
         name = f"策略-{created_at}"
@@ -192,7 +257,7 @@ async def create_strategy_endpoint(request: Request, user: str = Depends(get_cur
         return JSONResponse(content={"ok": True, "id": strategy_id})
     except Exception as exc:
         logger.error("[ingest] 保存策略失败: %s", exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "保存策略失败"})
 
 
 @router.put("/ingest/strategies/{strategy_id}")
@@ -205,6 +270,9 @@ async def update_strategy_endpoint(strategy_id: int, request: Request, user: str
     name = (data.get("name") or "").strip()
     mappings = data.get("mappings", [])
     sample_keys = data.get("sample_keys", [])
+    ok, err = _validate_strategy(mappings, sample_keys)
+    if not ok:
+        return JSONResponse(status_code=400, content={"ok": False, "error": err})
     if not name:
         name = f"策略-{strategy_id}"
     try:
@@ -212,7 +280,7 @@ async def update_strategy_endpoint(strategy_id: int, request: Request, user: str
         return JSONResponse(content={"ok": True})
     except Exception as exc:
         logger.error("[ingest] 更新策略失败 id=%s: %s", strategy_id, exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "更新策略失败"})
 
 
 @router.delete("/ingest/strategies/{strategy_id}")
@@ -223,4 +291,4 @@ def delete_strategy_endpoint(strategy_id: int, request: Request, user: str = Dep
         return JSONResponse(content={"ok": True})
     except Exception as exc:
         logger.error("[ingest] 删除策略失败 id=%s: %s", strategy_id, exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "删除策略失败"})

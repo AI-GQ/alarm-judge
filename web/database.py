@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import os
+import secrets
 import sqlite3
 import time
 from pathlib import Path
@@ -9,9 +12,39 @@ from pathlib import Path
 DB_PATH = Path(__file__).parent / "app.db"
 
 
+_SCRYPT_N = 2**14
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 32
+
+
 def _hash_password(password: str) -> str:
-    # demo 用途的简单哈希，生产环境应使用 bcrypt/argon2 并加随机盐
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    """scrypt 带随机盐哈希，格式：scrypt$salt_hex$hash_hex。"""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P,
+        dklen=_SCRYPT_DKLEN,
+    )
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    """校验 scrypt 格式密码，用常量时间比较。"""
+    try:
+        _, salt_hex, hash_hex = stored.split("$")
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(hash_hex)
+    except (ValueError, TypeError):
+        return False
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P,
+        dklen=_SCRYPT_DKLEN,
+    )
+    return hmac.compare_digest(digest, expected)
 
 
 def get_connection() -> sqlite3.Connection:
@@ -202,13 +235,16 @@ def init_db() -> None:
             )
             """
         )
+        admin_password = os.environ.get("ADMIN_PASSWORD")
+        if not admin_password:
+            raise RuntimeError("未配置环境变量 ADMIN_PASSWORD，请设置初始管理员密码后再启动")
         existing = conn.execute(
             "SELECT id FROM users WHERE username = ?", ("admin",)
         ).fetchone()
         if existing is None:
             conn.execute(
                 "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-                ("admin", _hash_password("admin123")),
+                ("admin", _hash_password(admin_password)),
             )
         conn.commit()
 
@@ -220,7 +256,7 @@ def verify_user(username: str, password: str) -> bool:
         ).fetchone()
     if row is None:
         return False
-    return row["password_hash"] == _hash_password(password)
+    return _verify_password(password, row["password_hash"])
 
 
 def create_import_task(
