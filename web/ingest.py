@@ -107,6 +107,10 @@ def standard_fields_endpoint(request: Request, user: str = Depends(get_current_u
     return JSONResponse(content={"ok": True, "fields": alarm_model})
 
 
+# 原始值允许的安全字符（字母数字中文空格下划线点横杠）
+_VALID_RAW_RE = re.compile(r"^[A-Za-z0-9一-鿿 _.-]+$")
+
+
 @router.post("/ingest/normalize")
 async def normalize_alarm(request: Request, user: str = Depends(get_current_user)):
     """导入原始样本（最多 10 条），调 alarm-ingest 生成映射规则，返回映射 + 解析结果。"""
@@ -129,6 +133,8 @@ async def normalize_alarm(request: Request, user: str = Depends(get_current_user
     field_values = {}
     for _s in samples:
         for _k, _v in _s.items():
+            if not _VALID_RAW_RE.fullmatch(str(_k)):
+                continue
             if _k not in _seen:
                 _seen.add(_k)
                 sample_keys.append(_k)
@@ -182,8 +188,6 @@ _MAX_FIELD_NAME = 100
 _MAX_ENUM_VALUE = 5000
 # 枚举字段的枚举值映射（field -> 枚举值集合）
 _ENUM_VALUES = {item["field"]: set(item.get("value", [])) for item in alarm_model if item.get("type") == "enum"}
-# 原始值允许的安全字符（字母数字中文空格下划线点横杠）
-_VALID_RAW_RE = re.compile(r"^[A-Za-z0-9一-鿿 _.-]+$")
 
 
 def _validate_strategy(mappings, sample_keys):

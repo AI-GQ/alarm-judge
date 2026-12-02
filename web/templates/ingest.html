@@ -379,7 +379,7 @@
         var f = item.field || '';
         var n = item.name || '';
         var label = n ? (f + '(' + n + ')') : f;
-        html += '<div class="search-option" onmousedown="selectOption(' + idx + ', \'' + jsStr(f) + '\')">' + esc(label) + '</div>';
+        html += '<div class="search-option" onmousedown="selectOption(' + idx + ', \'' + esc(jsStr(f)) + '\')">' + esc(label) + '</div>';
       });
     }
     box.innerHTML = html;
@@ -484,7 +484,7 @@
       if (k.toLowerCase().indexOf(kw) === -1) return;
       var checked = (row.extraSources || []).indexOf(k) !== -1 || k === row.source;
       html += '<label style="display:inline-flex; align-items:center; gap:3px; margin-right:12px; cursor:pointer;">'
-        + '<input type="checkbox" ' + (checked ? 'checked' : '') + (k === row.source ? ' disabled' : '') + ' onchange="toggleConcatSource(' + idx + ', \'' + jsStr(k) + '\', this.checked)">'
+        + '<input type="checkbox" ' + (checked ? 'checked' : '') + (k === row.source ? ' disabled' : '') + ' onchange="toggleConcatSource(' + idx + ', \'' + esc(jsStr(k)) + '\', this.checked)">'
         + '<code>' + esc(k) + '</code></label>';
     });
     return html;
@@ -628,15 +628,15 @@
           var isNew = String(rv).indexOf('__new__') === 0;
           var displayRaw = isNew ? '' : rv;
           html += '<tr>'
-            + '<td><input class="edit-input" value="' + esc(displayRaw) + '" placeholder="输入原始值" onchange="editRawValue(' + idx + ', \'' + jsStr(rv) + '\', this.value)"></td>'
+            + '<td><input class="edit-input" value="' + esc(displayRaw) + '" placeholder="输入原始值" onchange="editRawValue(' + idx + ', \'' + esc(jsStr(rv)) + '\', this.value)"></td>'
             + '<td>' + (enumVals.length
-              ? ('<select class="edit-select" onchange="editValue(' + idx + ', \'' + jsStr(rv) + '\', this.value)">'
+              ? ('<select class="edit-select" onchange="editValue(' + idx + ', \'' + esc(jsStr(rv)) + '\', this.value)">'
                 + '<option value="">（选枚举值）</option>'
                 + enumVals.map(function (ev) { return '<option value="' + esc(ev) + '"' + (row.values[String(rv)] === ev ? ' selected' : '') + '>' + esc(ev) + '</option>'; }).join('')
                 + '</select>')
-              : ('<input class="edit-input" value="' + esc(row.values[String(rv)] != null ? row.values[String(rv)] : '') + '" onchange="editValue(' + idx + ', \'' + jsStr(rv) + '\', this.value)" placeholder="标准值">'))
+              : ('<input class="edit-input" value="' + esc(row.values[String(rv)] != null ? row.values[String(rv)] : '') + '" onchange="editValue(' + idx + ', \'' + esc(jsStr(rv)) + '\', this.value)" placeholder="标准值">'))
             + '</td>'
-            + '<td><a class="link" style="font-size:12px; color:#dc2626;" href="javascript:void(0)" onclick="deleteEnumValue(' + idx + ', \'' + jsStr(rv) + '\')">删除</a></td>'
+            + '<td><a class="link" style="font-size:12px; color:#dc2626;" href="javascript:void(0)" onclick="deleteEnumValue(' + idx + ', \'' + esc(jsStr(rv)) + '\')">删除</a></td>'
             + '</tr>';
         });
         html += '</tbody></table>';
