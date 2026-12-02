@@ -7,6 +7,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 import database
 from auth import get_current_user
 from core import templates
+from log import get_logger
+
+logger = get_logger("aggregation")
 
 router = APIRouter()
 
@@ -37,7 +40,8 @@ def update_strategy(
         database.update_aggregation_strategy(strategy_id, threshold=threshold, enabled=enabled)
         return JSONResponse(content={"ok": True})
     except Exception as exc:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        logger.error("聚合策略更新失败 id=%s: %s", strategy_id, exc)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "聚合策略更新失败"})
 
 
 @router.post("/aggregation/strategies/batch-update")

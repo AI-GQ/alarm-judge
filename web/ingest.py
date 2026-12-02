@@ -166,7 +166,7 @@ async def normalize_alarm(request: Request, user: str = Depends(get_current_user
         })
     except Exception as exc:
         logger.error("[ingest] 字段映射失败: %s", exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "字段映射失败"})
 
 
 @router.get("/ingest/strategies")
@@ -253,7 +253,7 @@ async def create_strategy_endpoint(request: Request, user: str = Depends(get_cur
         return JSONResponse(content={"ok": True, "id": strategy_id})
     except Exception as exc:
         logger.error("[ingest] 保存策略失败: %s", exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "保存策略失败"})
 
 
 @router.put("/ingest/strategies/{strategy_id}")
@@ -276,7 +276,7 @@ async def update_strategy_endpoint(strategy_id: int, request: Request, user: str
         return JSONResponse(content={"ok": True})
     except Exception as exc:
         logger.error("[ingest] 更新策略失败 id=%s: %s", strategy_id, exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "更新策略失败"})
 
 
 @router.delete("/ingest/strategies/{strategy_id}")
@@ -287,4 +287,4 @@ def delete_strategy_endpoint(strategy_id: int, request: Request, user: str = Dep
         return JSONResponse(content={"ok": True})
     except Exception as exc:
         logger.error("[ingest] 删除策略失败 id=%s: %s", strategy_id, exc)
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(exc)})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "删除策略失败"})
