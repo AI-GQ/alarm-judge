@@ -26,6 +26,9 @@ CONFIG_PATH = os.path.join(os.path.dirname(_SCRIPT_DIR), "config.json")
 # 解码后的可见性校验：解码结果必须包含可见字符（排除纯乱码）
 _VISIBLE_RE = re.compile(r"[一-鿿A-Za-z0-9<>{}\[\]=:;,'\"\s._/-]")
 
+# 解码输入长度上限，防超大 payload 触发多项式正则
+MAX_TEXT_BYTES = 64 * 1024
+
 
 def _looks_decoded(s: str) -> bool:
     """解码结果是否'像话'：含可见字符，且不全是乱码。"""
@@ -160,7 +163,7 @@ def decode_java_ascii(s: str):
     """Java 的 new byte[]{...} ASCII 拼接。"""
     if "new byte[]{" not in s and "byte[]{" not in s:
         return False, s
-    pattern = re.compile(r"String\(new byte\s*\[\s*\]\s*\{([^}]*)\}\)")
+    pattern = re.compile(r"String\(new byte\s*\[\s*\]\s*\{([^}]{0,4096})\}\)")
     changed = False
 
     def _sub(m):
@@ -179,7 +182,7 @@ def decode_java_ascii(s: str):
 
 def decode_php_point_concat(s: str):
     """PHP 点号拼接 \"a\".\"b\".\"c\"。"""
-    pattern = re.compile(r'\(*(?:"[^"\s]+"\.)+"[^"\s]+"\)*')
+    pattern = re.compile(r'\(?(?:"[^"\s]+"\.)+"[^"\s]+"\)?')
     changed = False
 
     def _sub(m):
@@ -265,7 +268,13 @@ def main():
     text = req.get("text", "")
     if not isinstance(text, str):
         text = json.dumps(text, ensure_ascii=False)
+    if len(text) > MAX_TEXT_BYTES:
+        print(json.dumps({"action": action, "error": "text 超过 64KB 限制"}, ensure_ascii=False))
+        return
     max_rounds = req.get("max_rounds", max_rounds)
+    if not isinstance(max_rounds, int) or isinstance(max_rounds, bool):
+        max_rounds = 50
+    max_rounds = max(1, min(10, max_rounds))
 
     if action == "detect":
         name, _ = detect_one(text)
